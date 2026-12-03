@@ -510,6 +510,21 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     for (var i = 0; i < suffixChars; ++i) {
       inputModel.inputKey('VK_RIGHT');
     }
+
+    // The hidden TextFormField is only a keystroke proxy: the user watches
+    // the remote caret, not this buffer. After an IME commit, park the local
+    // caret at the end so following chars append (landing at the remote
+    // caret) instead of being re-inserted inside an auto-paired "()".
+    // Skip while composing (pinyin), otherwise the composition is cancelled.
+    if (!_textController.value.composing.isValid) {
+      final end = newValue.length;
+      final selection = _textController.selection;
+      if (selection.baseOffset != end || selection.extentOffset != end) {
+        _textController.value = _textController.value.copyWith(
+          selection: TextSelection.collapsed(offset: end),
+        );
+      }
+    }
   }
 
   // handle mobile virtual keyboard
