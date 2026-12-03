@@ -470,38 +470,45 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       // clipboard
       oldValue = '';
     }
-    // This length-only diff assumes the IME appends at the end. If an IME
-    // leaves the caret inside paired punctuation, later insertions can replay
-    // the closing symbol: "()" -> "(a)" sends ")" instead of "a". This is a
-    // client text-diff issue, independent of the host keyboard layout.
-    if (newValue.length == oldValue.length) {
-      // ?
-    } else if (newValue.length < oldValue.length) {
-      final char = 'VK_BACK';
-      inputModel.inputKey(char);
-    } else {
-      final content = newValue.substring(oldValue.length);
-      if (content.length > 1) {
-        if (oldValue != '' &&
-            content.length == 2 &&
-            (content == '""' ||
-                content == '()' ||
-                content == '[]' ||
-                content == '<>' ||
-                content == "{}" ||
-                content == '”“' ||
-                content == '《》' ||
-                content == '（）' ||
-                content == '【】')) {
-          // can not only input content[0], because when input ], [ are also auo insert, which cause ] never be input
-          bind.sessionInputString(sessionId: sessionId, value: content);
-          _openKeyboardUnlocked();
-          return;
-        }
-        bind.sessionInputString(sessionId: sessionId, value: content);
-      } else {
-        inputChar(content);
-      }
+    if (oldValue == newValue) return;
+    // IMEs insert text at the caret, and auto-paired symbols leave the caret
+    // between the pair. Applying a length-only diff would then send the
+    // closing symbol instead of the typed char ("()" -> "(a)" sent ")"). Use a
+    // positional diff: common prefix/suffix, then replay the edit at the
+    // right offset. The host caret is kept at the end of the sent text.
+    final minLen =
+        oldValue.length < newValue.length ? oldValue.length : newValue.length;
+    var prefix = 0;
+    while (prefix < minLen &&
+        oldValue.codeUnitAt(prefix) == newValue.codeUnitAt(prefix)) {
+      ++prefix;
+    }
+    var suffix = 0;
+    while (suffix < minLen - prefix &&
+        oldValue.codeUnitAt(oldValue.length - 1 - suffix) ==
+            newValue.codeUnitAt(newValue.length - 1 - suffix)) {
+      ++suffix;
+    }
+    final removedChars =
+        oldValue.substring(prefix, oldValue.length - suffix).runes.length;
+    final suffixChars = oldValue.substring(oldValue.length - suffix).runes.length;
+    final inserted = newValue.substring(prefix, newValue.length - suffix);
+
+    // Caret and backspace operate on characters (code points), not UTF-16
+    // units, so emoji must be counted with runes.
+    for (var i = 0; i < suffixChars; ++i) {
+      inputModel.inputKey('VK_LEFT');
+    }
+    for (var i = 0; i < removedChars; ++i) {
+      inputModel.inputKey('VK_BACK');
+    }
+    if (inserted.length > 1) {
+      bind.sessionInputString(sessionId: sessionId, value: inserted);
+    } else if (inserted.length == 1) {
+      inputChar(inserted);
+    }
+    for (var i = 0; i < suffixChars; ++i) {
+      inputModel.inputKey('VK_RIGHT');
     }
   }
 
