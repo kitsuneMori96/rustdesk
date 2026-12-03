@@ -4,7 +4,15 @@
     "libvpx",
     "libyuv",
     "opus",
-    "libjpeg-turbo"
+    "libjpeg-turbo",
+    {
+      "name": "ffmpeg",
+      "features": [
+        "amf",
+        "nvcodec",
+        "qsv"
+      ]
+    }
   ],
   "vcpkg-configuration": {
     "default-registry": {
