@@ -214,9 +214,19 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
 ### 命令与耗时基线
 
 - 主机 DLL：`C:\Users\Administrator\AppData\Local\Temp\rd-build\build.bat`
-  （vcvars64 → `cargo build --release --lib --features flutter`，写 `dll.log`，末尾打 `BUILD_EXIT=`）
-  实测增量 3m46s–4m14s。工具链：Rust MSVC（`C:\Users\Administrator\.cargo\bin`，PATH 里没有）、
+  （vcvars64 → `cargo build --release --lib --features flutter,hwcodec`，写 `dll.log`，末尾打 `BUILD_EXIT=`）
+  实测增量 3m46s–4m14s；开 hwcodec 首次整编约 12m49s，改源后增量约 3m30s-4m。工具链：Rust MSVC（`C:\Users\Administrator\.cargo\bin`，PATH 里没有）、
   MSVC 14.51 `D:\soft\BuildTools`、LLVM 20+ 取 libclang、vcpkg `D:\soft\vcpkg` + `res/vcpkg-win`，triplet `x64-windows-static`。
+- **hwcodec 硬编解（2026-12-03）**：`--features flutter,hwcodec` 需要静态 ffmpeg。
+  `res/vcpkg-win/vcpkg.json` 加 `ffmpeg`（features `amf`/`nvcodec`/`qsv`，qsv 走 overlay 端口 mfx-dispatch），
+  用 `vcpkg install --triplet x64-windows-static --x-install-root=res/vcpkg-win/installed` 首装约 11 分钟；
+  构建环境必须设 `VCPKG_ROOT=D:\Download\Code\RustDesk\res\vcpkg-win`、`VCPKG_DEFAULT_TRIPLET=x64-windows-static`、
+  `LIBCLANG_PATH=D:\soft\SDK\llvm_admin\LLVM\bin`。hwcodec 的 build.rs 从
+  `$VCPKG_ROOT/installed/x64-windows-static/{lib,include}` 取 `avcodec/avutil/avformat` 与 `libmfx`。
+  产物 40,314,368 B（未开 hwcodec 时 36.2 MB；官方 41.4 MB）。运行期验证：服务日志 `HwCodecConfig { ram_encode: [h264_qsv, hevc_qsv], ram_decode: [h264@D3D11VA, hevc@D3D11VA] }`、
+  `Check hwcodec config, exit code: 0`；手机会话 `usable ... h264=true, h265=true`、`encoder: H265`、
+  `new encoder: HWRAM(... name: "hevc_qsv" ...)`。Optimus 笔记本（显示接核显）上不会出现 NVENC，属正常。
+
 - APK：`build_apk.bat`（Flutter 3.24.5 + JDK17，写 `apk.log`），Gradle 约 145s。
   `flutter/android/gradle.properties` 必须 `org.gradle.jvmargs=-Xmx2048M`，
   否则 `:app:packageRelease` 在 `IncrementalSplitter` 抛 OOM（1G 时）。
@@ -397,3 +407,25 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
 - 采集侧（拓扑变化不重建 / 新采集器失败时保留旧采集器 / GDI 换 WGC）：能治根，但要动采集生命周期，跨平台跨显卡，单机复现不足以支撑，维护者无法复现时不宜提交；
 - 试过的「宽限期加长」不是真修复（只降低概率），已撤回。
 
+
+---
+
+## 案例：手机输入法成对符号输入错乱（2026-12-03）
+
+**现象**：手机上用输入法打自动补全的成对符号（`()`、`“”`、`（）`、`【】` 等），之后继续打字，被控端收到的是闭合符号串（如 `(a)` 变成 `())`）；更严重时输入彻底无法进行。后续一轮反馈为「输入永远落在成对符号内，用方向键也移不出去」。
+
+**根因（两层）**：
+
+1. 客户端 `remote_page.dart _handleNonIOSSoftKeyboardInput` 只比较新旧字符串**长度**，把增量当尾部新增。IME 自动补对时隐藏 `TextFormField` 的值是 `()`，光标停在中间；再打 `a`，新值 `(a)` 只长 1，代码取 `substring(旧长度)` 得到尾部 `)`，于是把闭合符号当新字符发出去。
+2. 隐藏输入框是按键代理，不是真正的文档：手机侧插入点停在 `()` 中间，程序化回放用 `VK_RIGHT` 把主机光标也拉回括号内，于是下一次输入又落在括号里，用户在远端怎么移动光标都无效。
+
+**正确写法（两处，缺一不可）**：
+
+1. **按位置求差**：公共前缀/后缀求 `removed`/`inserted`；未变的后缀先 `VK_LEFT` 越过 → `VK_BACK` 只删改动段（按 rune 计字符，emoji 不能按 UTF-16 单元数退格）→ 插入新内容 → `VK_RIGHT` 回位。假设主机光标在已发送文本末尾。
+2. **提交后收回插入点**：非组词态（`_textController.value.composing` 无效）把本地 `TextEditingValue.selection` 折叠到文本末尾。这样之后的输入都是尾部追加，落在被控端当前光标处；拼音组词中不调整，否则会打断候选。
+
+**易误判**：删掉「成对符号特殊分支」里的 `_openKeyboardUnlocked()`（会重置输入框并重开键盘）后，输入仍偶发错乱时，不要先去查主机键盘布局/IME——问题在客户端文本 diff 与插入点，`input_service.rs` 的注入路径无需改。
+
+**代码出处**：`flutter/lib/mobile/pages/remote_page.dart`，提交 `7e70f54f9`（位置差）与 `d71741edb`（插入点收回末尾）。
+
+**验证**：真机（MEIZU 18 + 系统输入法）打 `（abc）` 后继续输入落在 `）` 后、远端方向键移动后输入落在光标处、拼音候选与连续退格正常，用户确认「正常了」。⚠ 该 APK 因测试签名重建（`%TEMP%` keystore 被清）需要先卸载旧版再安装，见 `ANDROID_BUILD_NOTES.md` §3.6。

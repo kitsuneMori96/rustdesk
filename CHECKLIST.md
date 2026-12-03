@@ -4,17 +4,13 @@
 状态：⬜ 待测 ｜ 🔄 进行中 ｜ ✅ 通过 ｜ ❌ 失败 ｜ ⏸ 阻塞 ｜ 🗑 废弃
 当前有效坑与排查方法见 `TROUBLESHOOTING.md`；历史案例见 `TROUBLESHOOTING-ARCHIVE.md`；旧清单快照与完整变更记录见 `CHECKLIST-ARCHIVE.md`。
 
-最近更新：2026-11-22 15:15（安卓更新检查改接 fork release；`kUuCurrentReleaseTag` 需随发版同步）
+最近更新：2026-12-03 20:10（输入法成对符号修复 + hwcodec 硬编解主机 DLL；发布 v1.5.3-uu.3）
 
 ## 工件（当前唯一有效版本）
 
-- 分支 `local/1.5.3-android`，已推 fork（`73d346f2e`）。
-- 主机 DLL `F42E1A9D…A4A8`（36,215,296 B），15:03 部署运行中（关闭升级提示与联网更新检查）。
-- 手机 APK 最新 29,304,958 B，`fad350dd…8575`（16:04 灰块修复版，**已装机并截图验证首页正常**）；共享文件夹 `rustdesk-uu-android-arm64-2026-11-22-1604.apk`；错误中间包 `e23c6774`（15:13）已废弃。
-- 主机测试包 `rustdesk-uu-host-win64-2026-11-22-1505.zip`（34,194,495 B，`407CA12E…9E26`，含新 DLL + usbmmidd 驱动）；旧 0229 已删。
-- GitHub Release：`v1.5.3-uu.1`（APK `rustdesk-uu-android-arm64-2026-11-22-1604.apk` 29,304,958 B + 主机包，双资产已换为最终版）。
-- 构建脚本：`%TEMP%\rd-build\build.bat`（DLL）/ `build_apk.bat`（APK）。
-- 安装目录备份：`librustdesk.dll.official-1.5.3.bak`、`librustdesk.dll.selfbuild-prev.bak`（当前为 `7DFD2B9A`）。
+- 分支 `local/1.5.3-android`，已推 fork。
+- 主机 DLL `25e27daf…`（40,314,368 B，`--features flutter,hwcodec`），已部署运行；实测 QSV H.265 硬编（`hevc_qsv`）。
+- 手机 APK 29,305,843 B，`655df2cb…`（输入法两轮修复；⚠ 测试签名已重建，旧版需先卸载）。
 
 ## 本轮待真机（APK 1505 / DLL F42E1A9D 均已装）
 
@@ -119,4 +115,10 @@
 - 2026-11-22 14:55 预插轮询认 Amyuni 虚拟屏，锁屏重连少等 2-3s，真机通过（APK `ec2ac984`）。
 - 2026-11-22 15:03 桌面端禁用升级提示与联网更新检查（DLL `F42E1A9D`）；首个 release `v1.5.3-uu.1` 发布。
 - 2026-11-22 15:13 安卓启动更新检查改接 fork release（`kUuCurrentReleaseTag` 发版须同步；APK `e23c6774`）。
-- 更早记录见 `CHECKLIST-ARCHIVE.md`。
+- 更早记录见 `CHECKLIST-ARCHIVE.md`。- 2026-12-03 20:10 hwcodec 硬编解主机 DLL（`25e27daf`，QSV H.264/H.265 实测）+ 手机输入法成对符号两轮修复（APK `655df2cb`，签名重建需卸载旧版）；发布 `v1.5.3-uu.3`。真机已确认：成对符号内输入不再错乱、插入点可回到符号之后（T50 ✅）。
+
+## 2026-12-03 新增复测项
+
+- T50 手机输入法成对符号：打 `（abc）` 后继续输入落在 `）` 后；方向键移动远端光标后输入落在光标处；拼音候选/连续退格/emoji 正常 → ✅（用户「正常了」，MEIZU 18 + 系统输入法）
+- T51 主机硬件编码：手机会话服务日志出现 `usable ... h264=true, h265=true`、`encoder: H265`、`new encoder: HWRAM(... name: "hevc_qsv" ...)` → ✅；NVENC 不出现（Optimus，显示接核显）属正常
+- T52 硬件解码（待测）：go/msi 作为客户端连接时解码走 D3D11VA（日志 `avcodec` 初始化与 CPU 占用），H.264 硬解在老机器上应明显降 CPU → ⬜
