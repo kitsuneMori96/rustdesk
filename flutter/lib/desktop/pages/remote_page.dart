@@ -147,6 +147,22 @@ class _RemotePageState extends State<RemotePage>
     _remoteCursorMoved = RemoteCursorMovedState.find(id);
   }
 
+  /// This fork fits the remote desktop to the window by default. A peer that
+  /// still holds upstream's 1:1 ("original") style is switched once on its
+  /// first connection; the marker keeps a later manual choice sticky.
+  Future<void> _seedAdaptiveViewStyleOnce(String peerId) async {
+    if (!isDesktop || isWebDesktop || !isWindows || peerId.isEmpty) return;
+    final marker = 'uu-adaptive-view:$peerId';
+    if (bind.mainGetLocalOption(key: marker) == '1') return;
+    bind.mainSetLocalOption(key: marker, value: '1');
+    final style = await bind.sessionGetViewStyle(sessionId: sessionId);
+    if (style == kRemoteViewStyleOriginal && mounted) {
+      await bind.sessionSetViewStyle(
+          sessionId: sessionId, value: kRemoteViewStyleAdaptive);
+      _ffi.canvasModel.updateViewStyle();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -160,6 +176,7 @@ class _RemotePageState extends State<RemotePage>
     }
     Get.put<FFI>(_ffi, tag: widget.id);
     _ffi.imageModel.addCallbackOnFirstImage((String peerId) {
+      unawaited(_seedAdaptiveViewStyleOnce(peerId));
       _ffi.canvasModel.activateLocalCursor();
       showKBLayoutTypeChooserIfNeeded(
           _ffi.ffiModel.pi.platform, _ffi.dialogManager);
