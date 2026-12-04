@@ -8,7 +8,7 @@
 
 ## 工件（当前唯一有效版本）
 
-- 分支 `local/1.5.3-android`，已推 fork（`7fd9a374e`）。
+- 分支 `local/1.5.3-android`，已推 fork（`ffbc7bcca`）。
 - 主机 DLL `6255884e…`（40,319,488 B，`--features flutter,hwcodec`），已部署到 MSI（`D:\soft\apps\RustDesk`，EXE `da8cb2f4`，已重启服务与 GUI）。
 - 桌面客户端（go）：同一套 DLL/EXE/app.so（app.so `d4432c5a`，13,829,024 B）已部署。
 - 手机 APK 29,305,843 B，`655df2cb…`（输入法两轮修复；⚠ 测试签名已重建，旧版需先卸载）。
