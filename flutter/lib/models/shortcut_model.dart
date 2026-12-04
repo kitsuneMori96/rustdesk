@@ -179,6 +179,61 @@ class ShortcutModel {
     bind.mainReloadKeyboardShortcuts();
   }
 
+  /// One-time desktop bootstrap for this fork: Ctrl+Alt+F toggles fullscreen
+  /// out of the box, so the matcher is switched on and the untouched upstream
+  /// default (primary+alt+shift+enter) is migrated to the new chord. A marker
+  /// keeps later user choices (disable, rebind) sticky.
+  static void seedUuDesktopDefaults() {
+    if (!isDesktop || isWeb) return;
+    const marker = 'uu-kbd-seed-v2';
+    if (bind.mainGetLocalOption(key: marker) == '1') return;
+    final raw = bind.mainGetLocalOption(key: kShortcutLocalConfigKey);
+    Map<String, dynamic> json = {};
+    if (raw.isNotEmpty) {
+      try {
+        json = jsonDecode(raw) as Map<String, dynamic>;
+      } catch (_) {
+        json = {};
+      }
+    }
+    json['enabled'] = true;
+    json['pass_through'] = json['pass_through'] == true;
+    if (shouldSeedDefaultShortcutBindings(json)) {
+      json['bindings'] = filterDefaultBindingsForPlatform(
+        jsonDecode(bind.mainGetDefaultKeyboardShortcuts()) as List,
+        currentPlatformCapabilities(),
+      );
+    } else {
+      final bindings = shortcutBindingMapsFrom(json['bindings']);
+      final idx = bindings
+          .indexWhere((b) => b['action'] == kShortcutActionToggleFullscreen);
+      if (idx >= 0 && _isUpstreamFullscreenDefault(bindings[idx])) {
+        final defaults = filterDefaultBindingsForPlatform(
+          jsonDecode(bind.mainGetDefaultKeyboardShortcuts()) as List,
+          currentPlatformCapabilities(),
+        );
+        for (final b in defaults) {
+          if (b['action'] == kShortcutActionToggleFullscreen) {
+            bindings[idx] = b;
+            break;
+          }
+        }
+      }
+      json['bindings'] = bindings;
+    }
+    bind.mainSetLocalOption(
+        key: kShortcutLocalConfigKey, value: jsonEncode(json));
+    bind.mainSetLocalOption(key: marker, value: '1');
+    bind.mainReloadKeyboardShortcuts();
+  }
+
+  static bool _isUpstreamFullscreenDefault(Map<String, dynamic> binding) {
+    final mods = shortcutModSetFrom(binding['mods']);
+    return binding['key'] == 'enter' &&
+        mods.length == 3 &&
+        mods.containsAll(const ['primary', 'alt', 'shift']);
+  }
+
   /// Single source of truth for the per-platform "is this shortcut applicable"
   /// decisions. Both [setEnabled]'s default-seeding pass and the configuration
   /// page's reset / list-rendering paths read from here, so the seed list and

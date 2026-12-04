@@ -1,6 +1,6 @@
 [
   {"action": "send_ctrl_alt_del",         "mods": ["primary", "alt", "shift"], "key": "delete"},
-  {"action": "toggle_fullscreen",         "mods": ["primary", "alt", "shift"], "key": "enter"},
+  {"action": "toggle_fullscreen",         "mods": ["primary", "alt"],          "key": "f"},
   {"action": "switch_display_next",       "mods": ["primary", "alt", "shift"], "key": "arrow_right"},
   {"action": "switch_display_prev",       "mods": ["primary", "alt", "shift"], "key": "arrow_left"},
   {"action": "screenshot",                "mods": ["primary", "alt", "shift"], "key": "p"},

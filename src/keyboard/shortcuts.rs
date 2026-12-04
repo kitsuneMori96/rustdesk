@@ -108,9 +108,10 @@ pub fn default_bindings() -> Vec<Binding> {
     let prefix = || vec![Modifier::Primary, Modifier::Alt, Modifier::Shift];
     // Defaults align with AnyDesk's M/S/I/C/Delete/Arrow/Digit conventions
     // where applicable; "P" for screenshot also matches AnyDesk.
+    // Fullscreen is Ctrl+Alt+F in this fork (one-handable, no Shift).
     vec![
         Binding { action: action_id::SEND_CTRL_ALT_DEL.into(),         mods: prefix(), key: "delete".into() },
-        Binding { action: action_id::TOGGLE_FULLSCREEN.into(),         mods: prefix(), key: "enter".into() },
+        Binding { action: action_id::TOGGLE_FULLSCREEN.into(),         mods: vec![Modifier::Primary, Modifier::Alt], key: "f".into() },
         Binding { action: action_id::SWITCH_DISPLAY_NEXT.into(),       mods: prefix(), key: "arrow_right".into() },
         Binding { action: action_id::SWITCH_DISPLAY_PREV.into(),       mods: prefix(), key: "arrow_left".into() },
         Binding { action: action_id::SCREENSHOT.into(),                mods: prefix(), key: "p".into() },

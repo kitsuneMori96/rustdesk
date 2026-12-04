@@ -29,6 +29,7 @@ import 'mobile/pages/home_page.dart';
 import 'mobile/pages/server_page.dart';
 import 'mobile/widgets/deploy_dialog.dart';
 import 'models/platform_model.dart';
+import 'models/shortcut_model.dart';
 
 /// Basic window and launch properties.
 int? kWindowId;
@@ -124,6 +125,11 @@ Future<void> initEnv(String appType) async {
   // for convenience, use global FFI on mobile platform
   // focus on multi-ffi on desktop first
   await initGlobalFFI();
+  // Fork default: Ctrl+Alt+F toggles fullscreen; seed/migrate the shortcut
+  // config once so it works without visiting settings.
+  if (isDesktop && !isWeb) {
+    ShortcutModel.seedUuDesktopDefaults();
+  }
   // await Firebase.initializeApp();
   _registerEventHandler();
   // Update the system theme.
