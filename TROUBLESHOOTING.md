@@ -170,6 +170,11 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
   处理：`pnputil /remove-device 'ROOT\DISPLAY\000N'`，再验证 plug in 能出显示器（临时 PowerShell 探针可直接
   调接口 GUID `{b5ffd75f-da40-4353-8ff8-b6daf6f1d8ca}` + IOCTL `2307084`，in=0x10 插、0x00 拔）。
 - 临时插屏探针测完必须拔掉（0x00），否则虚拟显示器会留在桌面上变第二屏。
+- 插屏后驱动有 monitor 但适配器 `StateFlags=0`（不 ACTIVE）时，`EnumDisplayDevicesW` 拿不到它，
+  RustDesk 判「No virtual displays」。这是 Windows 显示拓扑停在「仅内置屏幕」的持久状态所致
+  （`ChangeDisplaySettingsEx` 对虚拟屏返回 -1，`SetDisplayConfig TOPOLOGY_EXTEND` 返回 87）。
+  修复：执行一次 `DisplaySwitch.exe /extend`，再 `/internal` 复位；之后插屏会自动激活（探针复测 `flags=0x1`）。
+  注意 `/extend` 需要有目标屏在场才生效，所以顺序是「先插虚拟屏 → /extend → 拔屏 → /internal」。
 
 
 ### 3.6 DPI 缩放

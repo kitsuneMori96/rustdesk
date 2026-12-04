@@ -1817,6 +1817,21 @@ class _DisplayMenuState extends State<_DisplayMenu> {
               return;
             }
             togglePrivacyModeTime = DateTime.now();
+            if (on && impl == kPrivacyModeImplVirtualDisplay) {
+              // The virtual display is created at the controller's size, the
+              // same way the mobile client announces it.
+              try {
+                final display = json.decode(bind.mainGetMainDisplay());
+                final w = display['w'];
+                final h = display['h'];
+                if (w is int && h is int && w > 0 && h > 0) {
+                  bind.sessionTogglePrivacyMode(
+                      sessionId: ffi.sessionId,
+                      implKey: 'uu:display:${w}x$h',
+                      on: true);
+                }
+              } catch (_) {}
+            }
             bind.sessionTogglePrivacyMode(
                 sessionId: ffi.sessionId,
                 implKey: on || active.isEmpty ? impl : active,
