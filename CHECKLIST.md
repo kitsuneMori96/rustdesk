@@ -4,13 +4,13 @@
 状态：⬜ 待测 ｜ 🔄 进行中 ｜ ✅ 通过 ｜ ❌ 失败 ｜ ⏸ 阻塞 ｜ 🗑 废弃
 当前有效坑与排查方法见 `TROUBLESHOOTING.md`；历史案例见 `TROUBLESHOOTING-ARCHIVE.md`；旧清单快照与完整变更记录见 `CHECKLIST-ARCHIVE.md`。
 
-最近更新：2026-12-04 17:35（缩放菜单 setState 吞命令修复 + 客户端 toggle 日志；Amyuni 残留 FAILED_ADD 设备已清理；MSI/go 已部署新包）
+最近更新：2026-12-04 19:35（关闭屏幕开启前上报控制端尺寸，虚拟屏按 1800×1200 等控制端分辨率创建；关闭屏幕与缩放已由用户确认生效）
 
 ## 工件（当前唯一有效版本）
 
 - 分支 `local/1.5.3-android`，已推 fork（HEAD 看 `git log`）。
-- 主机 DLL `6255884e…`（40,319,488 B，`--features flutter,hwcodec`），已部署到 MSI（`D:\soft\apps\RustDesk`，EXE `da8cb2f4`，已重启服务与 GUI）。
-- 桌面客户端（go）：同一套 DLL/EXE/app.so（app.so `d4432c5a`，13,829,024 B）已部署。
+- 主机 DLL `6255884e…`（40,319,488 B，`--features flutter,hwcodec`），已部署到 MSI（`D:\soft\apps\RustDesk`，EXE `054aa747`，383,488 B，已重启服务与 GUI）。
+- 桌面客户端（go）：同一套 DLL/EXE/app.so（app.so `bce80a87`，13,829,024 B）已部署，GUI 已重启。
 - 手机 APK 29,305,843 B，`655df2cb…`（输入法两轮修复；⚠ 测试签名已重建，旧版需先卸载）。
 
 ## 本轮待真机（APK 1505 / DLL F42E1A9D 均已装）
@@ -120,6 +120,8 @@
 - 2026-12-04 14:30 Windows 客户端新包（DLL `d37f428d` 40,320,000 B / EXE `94385601` / app.so `b089e1c2`）：显示自适应 + Ctrl+Alt+F 全屏 + 单指原生触摸 + 虚拟屏菜单（分辨率/缩放直控主机系统设置）。MSI 与 go 均已部署，待 go→MSI 真机复测（T53–T57）。
 - 2026-12-04 16:00 修正版（DLL `b332334e` 40,319,488 B / EXE `ac333e65` / app.so `b91a9594`）：捏合只保留原生触摸注入（删掉 Ctrl+滚轮双链路）；删独立「虚拟屏」菜单，缩放改为显示菜单「分辨率」下的一行；隐私模式改为「不启用/关闭屏幕」；会话结束恢复主机缩放。MSI 已部署；go 离线待上线后部署。
 - 2026-12-04 17:35 复测修复（DLL `6255884e` 40,319,488 B / EXE `da8cb2f4` / app.so `d4432c5a`）：缩放菜单 `onChanged` 先发命令后 `setState`（原来 setState 先跑，异常会吞掉发送，表现「点了没反应」）；客户端 Rust 侧加 `[uu-diag] client toggle privacy mode` 日志；清理 MSI 上 `ROOT\DISPLAY\0002`（`CM_PROB_FAILED_ADD`）虚拟屏残留——它是 15:22 go 会话拔屏交错留下的，导致 17:17 `No virtual displays`。MSI 与 go 均已部署。
+- 2026-12-04 19:03 分辨率修正（DLL 不变 `6255884e` / EXE `054aa747` / app.so `bce80a87` 13,829,024 B）：桌面端开启「关闭屏幕」前先发 `uu:display:<本机主屏宽>x<高>`，主机按控制端尺寸创建虚拟屏（此前桌面端从不发，主机一直用默认 1920×1080）。MSI 与 go 均已部署并重启。
+- 2026-12-04 真机确认：显示菜单「缩放」点击有反应；「关闭屏幕」正常（此前 Amyuni 残留 devnode + 拓扑卡在仅内置屏所致，已修复并记入 TROUBLESHOOTING §3.5）。
 
 ## 2026-12-03 新增复测项
 
@@ -132,6 +134,7 @@
 - T53 显示大小自适应：Windows 客户端首次连接某主机时窗口内完整显示远端画面（1920 宽远端在 1800 宽屏不再左右被裁）；本地标记 `uu-adaptive-view:<peerId>` 只在首连生效，之后在工具栏手动选的视图样式不被覆盖 → 🔄（双端已部署，待连接实测）
 - T54 Ctrl+Alt+F 全屏：会话中按一次进入真全屏（隐藏标题/tab 栏），再按退出；无需先去设置里启用快捷键（首次启动自动 seed，`RustDesk_local.toml` 已见 `enabled:true` + fullscreen `primary+alt+f`，`uu-kbd-seed-v2='1'`）→ 🔄（种子已核实，待会话实测）
 - T55 桌面触摸单指：触摸屏 Windows 客户端单指滑动 = 被控端原生触摸滚动（有惯性）→ ✅（用户「单指滑动无问题」）；双指捏合 = 被控端原生双指缩放，且**只能有一条链路**（已删除 Ctrl+滚轮回退，避免同时缩放两次）→ 🔄（待重测）
-- T56 显示菜单「缩放」行（桌面端 Windows 主机）：显示 → 分辨率 → 缩放 100%（推荐）/125/150/175/200%；走主机 DisplayConfig DPI（服务日志 `Set host display scale to X%: true`）；不再有独立「虚拟屏」菜单，分辨率沿用现有「分辨率」子菜单 → 🔄（17:35 包已修「点击无反应」：先发命令再 setState；主机日志见 `client toggle privacy mode: uu:scale:N`）
-- T57 隐私模式选项（桌面端）：显示 → 隐私模式 子菜单只有「不启用 / 关闭屏幕」两项；关闭屏幕使用虚拟显示器实现（主机需服务运行），不启用走 `turn_off_privacy` → 🔄（17:17 的失败是 Amyuni 残留 devnode 所致，已清理；复测看 `turn_on_privacy ... Ok(true)`）
+- T56 显示菜单「缩放」行（桌面端 Windows 主机）：显示 → 分辨率 → 缩放 100%（推荐）/125/150/175/200%；走主机 DisplayConfig DPI（服务日志 `Set host display scale to X%: true`）；不再有独立「虚拟屏」菜单，分辨率沿用现有「分辨率」子菜单 → ✅（用户确认「缩放有反应」；主机日志见 `client toggle privacy mode: uu:scale:N`）
+- T57 隐私模式选项（桌面端）：显示 → 隐私模式 子菜单只有「不启用 / 关闭屏幕」两项；关闭屏幕使用虚拟显示器实现（主机需服务运行），不启用走 `turn_off_privacy` → ✅（用户确认「关闭屏幕正常了」；此前失败是 Amyuni 残留 devnode + 显示拓扑卡死，见 TROUBLESHOOTING §3.5）
+- T59 虚拟屏分辨率随控制端：go（1800×1200）开启关闭屏幕后，主机日志出现 `uu:display:1800x1200` 与 `Virtual display mode set to 1800x1200`，会话画面为 1800×1200；关闭后恢复 → 🔄（19:03 包已部署双端，待复测）
 - T58 显示设置恢复：全部会话结束（含意外断开）后，主机缩放回到用户原值（`restore_display_scale`），分辨率回到连接前模式（`display_service::restore_resolutions`）→ ⏸（待实测）
