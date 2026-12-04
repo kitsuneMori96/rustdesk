@@ -230,6 +230,13 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
 - APK：`build_apk.bat`（Flutter 3.24.5 + JDK17，写 `apk.log`），Gradle 约 145s。
   `flutter/android/gradle.properties` 必须 `org.gradle.jvmargs=-Xmx2048M`，
   否则 `:app:packageRelease` 在 `IncrementalSplitter` 抛 OOM（1G 时）。
+- **Windows 客户端 DLL/EXE（2026-12-04）**：`flutter build windows --release`，产物在
+  `flutter/build/windows/x64/runner/Release/`，CMake 安装步骤会从 `target/release/` 拷
+  `librustdesk.dll`。**坑**：Flutter 3.24.5 的 `visual_studio.dart` 只认 VS 2019/2022，
+  本机装的是 VS 2026（18.x），会退化成 `Visual Studio 16 2019` 生成器然后报
+  「could not find any instance of Visual Studio」。已在本机 SDK 打补丁
+  （`cmakeGenerator` 加 `18 => 'Visual Studio 18 2026'`），删掉
+  `bin/cache/flutter_tools.snapshot` 让其重建即可；VS 自带 CMake 4.3 支持该生成器。
 
 ### 成功判据
 
