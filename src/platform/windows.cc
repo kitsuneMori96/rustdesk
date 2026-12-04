@@ -487,6 +487,278 @@ extern "C"
         }
     }
 
+    // Two-finger pinch as real touch input, so the peer receives
+    // WM_POINTER/WM_GESTURE and zooms natively instead of a synthesized
+    // Ctrl+wheel. Contacts are placed around the remote cursor and their
+    // separation follows the accumulated client scale delta.
+    static bool g_touchInjectionReady = false;
+    static bool g_touchPinchActive = false;
+    static int32_t g_touchPinchOpen = 0;
+    static int g_touchPinchX = 0;
+    static int g_touchPinchY = 0;
+    static bool injectPinchFrame(DWORD flags);
+
+    static const int kPinchBaseSeparation = 240;
+    static const int kPinchMinSeparation = 60;
+    static const int kPinchMaxSeparation = 2000;
+
+    static void
+    fillTouchInfo(POINTER_TOUCH_INFO *info, UINT32 id, int x, int y, DWORD flags)
+    {
+            ZeroMemory(info, sizeof(*info));
+            info->pointerInfo.pointerType = PT_TOUCH;
+            info->pointerInfo.pointerId = id;
+            info->pointerInfo.ptPixelLocation.x = x;
+            info->pointerInfo.ptPixelLocation.y = y;
+            info->pointerInfo.pointerFlags = flags;
+            info->touchFlags = TOUCH_FLAG_NONE;
+            info->touchMask = TOUCH_MASK_CONTACTAREA | TOUCH_MASK_PRESSURE;
+            info->rcContact.left = x - 2;
+            info->rcContact.right = x + 2;
+            info->rcContact.top = y - 2;
+        info->rcContact.bottom = y + 2;
+        info->pressure = 32000;
+    }
+
+    // Single-finger drag as one real touch contact, so scrollable content
+    // pans natively instead of behaving like a held left mouse button.
+    static bool g_touchContactActive = false;
+    static int g_touchContactX = 0;
+    static int g_touchContactY = 0;
+
+    static bool
+    injectSingleContactFrame(DWORD flags)
+    {
+        int x = g_touchContactX;
+        int y = g_touchContactY;
+        const int screenW = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        const int screenH = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        if (screenW > 0 && screenH > 0)
+        {
+            const int minX = GetSystemMetrics(SM_XVIRTUALSCREEN) + 2;
+            const int minY = GetSystemMetrics(SM_YVIRTUALSCREEN) + 2;
+            const int maxX = minX + screenW - 4;
+            const int maxY = minY + screenH - 4;
+            if (x < minX)
+                x = minX;
+            if (x > maxX)
+                x = maxX;
+            if (y < minY)
+                y = minY;
+            if (y > maxY)
+                y = maxY;
+        }
+        POINTER_TOUCH_INFO info;
+        fillTouchInfo(&info, 0, x, y, flags);
+        return InjectTouchInput(1, &info) != FALSE;
+    }
+
+    // action: 0 = down at (x, y), 1 = move by (x, y), 2 = up.
+    // Returns false when touch injection is unavailable.
+    bool injectTouchContact(int32_t action, int32_t x, int32_t y)
+    {
+        if (!g_touchInjectionReady)
+        {
+            if (!InitializeTouchInjection(2, TOUCH_FEEDBACK_NONE))
+                return false;
+            g_touchInjectionReady = true;
+        }
+        if (g_touchPinchActive)
+        {
+            g_touchPinchActive = false;
+            injectPinchFrame(POINTER_FLAG_UP);
+        }
+        if (action == 0)
+        {
+            g_touchContactX = x;
+            g_touchContactY = y;
+            g_touchContactActive = true;
+            return injectSingleContactFrame(POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE |
+                                            POINTER_FLAG_INCONTACT);
+        }
+        if (!g_touchContactActive)
+            return true;
+        if (action == 2)
+        {
+            g_touchContactActive = false;
+            return injectSingleContactFrame(POINTER_FLAG_UP);
+        }
+        g_touchContactX += x;
+        g_touchContactY += y;
+        return injectSingleContactFrame(POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE |
+                                        POINTER_FLAG_INCONTACT);
+    }
+
+    static bool
+    injectPinchFrame(DWORD flags)
+    {
+            int sep = static_cast<int>(
+                static_cast<int64_t>(kPinchBaseSeparation) * (1000 + g_touchPinchOpen) / 1000);
+            if (sep < kPinchMinSeparation)
+                sep = kPinchMinSeparation;
+            if (sep > kPinchMaxSeparation)
+                sep = kPinchMaxSeparation;
+            const int half = sep / 2;
+            int left = g_touchPinchX - half;
+            int right = g_touchPinchX + half;
+            const int screenW = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            if (screenW > 0)
+            {
+                const int minX = GetSystemMetrics(SM_XVIRTUALSCREEN) + 2;
+                const int maxX = minX + screenW - 4;
+                if (left < minX)
+                    left = minX;
+                if (right > maxX)
+                    right = maxX;
+            }
+            POINTER_TOUCH_INFO info[2];
+            fillTouchInfo(&info[0], 0, left, g_touchPinchY, flags);
+            fillTouchInfo(&info[1], 1, right, g_touchPinchY, flags);
+            return InjectTouchInput(2, info) != FALSE;
+    }
+
+    // Returns false when touch injection is unavailable so the caller can
+    // fall back to the Ctrl+wheel emulation.
+    bool injectTouchPinch(int32_t delta)
+    {
+        if (!g_touchInjectionReady)
+        {
+            if (!InitializeTouchInjection(2, TOUCH_FEEDBACK_NONE))
+                return false;
+            g_touchInjectionReady = true;
+        }
+        if (!g_touchPinchActive)
+        {
+            if (delta == 0)
+                return true;
+            if (g_touchContactActive)
+            {
+                g_touchContactActive = false;
+                injectSingleContactFrame(POINTER_FLAG_UP);
+            }
+            POINT p;
+            if (!GetCursorPos(&p))
+                return false;
+            g_touchPinchX = p.x;
+            g_touchPinchY = p.y;
+            g_touchPinchOpen = 0;
+            g_touchPinchActive = true;
+            return injectPinchFrame(POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE |
+                                    POINTER_FLAG_INCONTACT);
+        }
+        if (delta == 0)
+        {
+            g_touchPinchActive = false;
+            return injectPinchFrame(POINTER_FLAG_UP);
+        }
+        g_touchPinchOpen += delta;
+        if (g_touchPinchOpen < -900)
+            g_touchPinchOpen = -900;
+        if (g_touchPinchOpen > 9000)
+            g_touchPinchOpen = 9000;
+        return injectPinchFrame(POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE |
+                                POINTER_FLAG_INCONTACT);
+    }
+
+    // Windows keeps per-monitor DPI scale in DisplayConfig as a step count
+    // relative to the recommended scale. These private selectors expose it
+    // so a controller can drive the peer's display scaling like the Settings
+    // app does.
+    typedef struct
+    {
+        DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        int32_t minScaleRel;
+        int32_t curScaleRel;
+        int32_t maxScaleRel;
+    } uuDpiScaleGet;
+
+    typedef struct
+    {
+        DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        int32_t scaleRel;
+    } uuDpiScaleSet;
+
+    static const DISPLAYCONFIG_DEVICE_INFO_TYPE kUuGetDpiScale =
+        static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(-3);
+    static const DISPLAYCONFIG_DEVICE_INFO_TYPE kUuSetDpiScale =
+        static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(-4);
+
+    static bool
+    findPrimarySourceHeader(DISPLAYCONFIG_DEVICE_INFO_HEADER *header, UINT32 size)
+    {
+        UINT32 pathCount = 0;
+        UINT32 modeCount = 0;
+        if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount,
+                                        &modeCount) != ERROR_SUCCESS)
+            return false;
+        std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+        std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+        if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(),
+                               &modeCount, modes.data(), nullptr) != ERROR_SUCCESS)
+            return false;
+        for (UINT32 i = 0; i < pathCount; i++)
+        {
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME src;
+            ZeroMemory(&src, sizeof(src));
+            src.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            src.header.size = sizeof(src);
+            src.header.adapterId = paths[i].sourceInfo.adapterId;
+            src.header.id = paths[i].sourceInfo.id;
+            if (DisplayConfigGetDeviceInfo(&src.header) == ERROR_SUCCESS &&
+                wcscmp(src.viewGdiDeviceName, L"\\\\.\\DISPLAY1") == 0)
+            {
+                header->adapterId = paths[i].sourceInfo.adapterId;
+                header->id = paths[i].sourceInfo.id;
+                header->size = size;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool
+    queryDpiScale(uuDpiScaleGet *req)
+    {
+        ZeroMemory(req, sizeof(*req));
+        req->header.type = kUuGetDpiScale;
+        req->header.size = sizeof(*req);
+        if (!findPrimarySourceHeader(&req->header, sizeof(*req)))
+            return false;
+        return DisplayConfigGetDeviceInfo(&req->header) == ERROR_SUCCESS;
+    }
+
+    // Returns the current Windows scale (e.g. 125) or -1 on failure.
+    int getDisplayScalePercent()
+    {
+        uuDpiScaleGet req;
+        if (!queryDpiScale(&req))
+            return -1;
+        const int recommended = 100 - 25 * req.minScaleRel;
+        return recommended + 25 * req.curScaleRel;
+    }
+
+    bool setDisplayScalePercent(int percent)
+    {
+        uuDpiScaleGet req;
+        if (!queryDpiScale(&req))
+            return false;
+        const int recommended = 100 - 25 * req.minScaleRel;
+        const int diff = percent - recommended;
+        if (diff % 25 != 0)
+            return false;
+        const int rel = diff / 25;
+        if (rel < req.minScaleRel || rel > req.maxScaleRel)
+            return false;
+        uuDpiScaleSet set;
+        ZeroMemory(&set, sizeof(set));
+        set.header.type = kUuSetDpiScale;
+        set.header.size = sizeof(set);
+        set.header.adapterId = req.header.adapterId;
+        set.header.id = req.header.id;
+        set.scaleRel = rel;
+        return DisplayConfigSetDeviceInfo(&set.header) == ERROR_SUCCESS;
+    }
+
     // Tap a modifier with no text effect; the lock screen drops the first
     // keystroke while dismissing its overlay, so wake it before typing.
     void injectTapKey(int vk)

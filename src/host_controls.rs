@@ -337,6 +337,16 @@ pub fn set_restore_audio(restore: bool) {
     hbb_common::log::info!("Host audio restore-on-disconnect set to {restore}");
 }
 
+/// Remembers the display mode a controller picked so a later privacy / virtual
+/// display is created at the same size.
+pub fn remember_display_mode(w: u32, h: u32) {
+    crate::privacy_mode::set_virtual_display_mode(w, h);
+    with_state(|s| {
+        s.display_width = w;
+        s.display_height = h;
+    });
+}
+
 /// Called when the last remote connection goes away.
 pub fn on_all_connections_closed() {
     let (restore_audio, mute) = {
@@ -389,11 +399,7 @@ pub fn handle_command(
             if let Some(size) = key.strip_prefix("display:") {
                 if let Some((w, h)) = size.split_once('x') {
                     if let (Ok(w), Ok(h)) = (w.parse::<u32>(), h.parse::<u32>()) {
-                        crate::privacy_mode::set_virtual_display_mode(w, h);
-                        with_state(|s| {
-                            s.display_width = w;
-                            s.display_height = h;
-                        });
+                        remember_display_mode(w, h);
                         return true;
                     }
                 }

@@ -578,6 +578,10 @@ extern "C" {
     fn isInputDesktopLockScreen() -> BOOL;
     fn getInputDesktopLockState(name: *mut core::ffi::c_char, cap: i32) -> i32;
     fn injectUnicodeText(text: *const u16, len: i32) -> i32;
+    fn injectTouchPinch(delta: i32) -> bool;
+    fn injectTouchContact(action: i32, x: i32, y: i32) -> bool;
+    fn getDisplayScalePercent() -> i32;
+    fn setDisplayScalePercent(percent: i32) -> bool;
     fn injectEnterKey();
     fn injectTapKey(vk: i32);
     fn injectBackspaceKey(count: i32);
@@ -1085,6 +1089,30 @@ pub fn ensure_input_desktop() -> bool {
             selectInputDesktop() == TRUE
         }
     }
+}
+
+/// Feeds a two-finger pinch to the input desktop as real touch input.
+/// Returns false when touch injection is unavailable (caller falls back).
+pub fn inject_touch_pinch(delta: i32) -> bool {
+    try_change_desktop();
+    unsafe { injectTouchPinch(delta) }
+}
+
+/// Feeds a single-finger touch contact (0 down, 1 move by delta, 2 up).
+pub fn inject_touch_contact(action: i32, x: i32, y: i32) -> bool {
+    try_change_desktop();
+    unsafe { injectTouchContact(action, x, y) }
+}
+
+/// Current Windows display scale in percent (e.g. 125), -1 if unavailable.
+pub fn display_scale_percent() -> i32 {
+    unsafe { getDisplayScalePercent() }
+}
+
+/// Sets the Windows display scale of the primary display, like the
+/// Settings app does. Percent must be a 25%% step the monitor supports.
+pub fn set_display_scale_percent(percent: i32) -> bool {
+    unsafe { setDisplayScalePercent(percent) }
 }
 
 pub fn inject_unicode_text(units: &[u16]) -> usize {

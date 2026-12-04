@@ -170,6 +170,10 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
 - 写注册表 `PerMonitorSettings` **无效**：系统缓存，要注销才生效（真机实测仍 100%）。
 - 正确做法：DisplayConfig 的未公开设备信息类型 `-3`（GET_SOURCE_DPI_SCALE）/ `-4`（SET_SOURCE_DPI_SCALE），
   直接 `DisplayConfigGetDeviceInfo` / `DisplayConfigSetDeviceInfo`。
+- GET 结构 `{header; minScaleRel; curScaleRel; maxScaleRel}`，SET 只需 `{header; scaleRel}`；
+  缩放档位相对**推荐值** 25% 一档：推荐 = `100 - 25*minScaleRel`，当前 = 推荐 + `25*curScaleRel`。
+  主屏 source 用 `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)` 枚举，按 `DISPLAYCONFIG_SOURCE_DEVICE_NAME`
+  等于 `\\.\DISPLAY1` 匹配（见 `windows.cc` 的 `findPrimarySourceHeader` / `getDisplayScalePercent`）。
 - 必须在**登录会话的 `--server` 进程**里调。会话 0 的服务进程查询返回 0 条路径（探针实测）。
 - 用户可能手动改过缩放：系统仍是推荐值 → 套用存储值；用户改过 → 保留并写回状态。别覆盖用户选择。
 
@@ -184,7 +188,10 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
 
 复用 `TogglePrivacyMode.impl_key`，内容以 `uu:` 前缀，在 `connection.rs::toggle_privacy_mode` 里拦截，
 要求 `is_authed_remote_conn()`，拦截后**不要**真的切隐私模式。已有：
-`uu:mute` / `uu:restore-audio` / `uu:display:WxH` / `uu:scale:<pct>` / `uu:unlock:<base64 密码>`。
+`uu:mute` / `uu:restore-audio` / `uu:display:WxH`（手机端虚拟屏 desired mode）/
+`uu:mode:host`（恢复被控端原分辨率）/ `uu:mode:WxH`（ChangeDisplaySettingsEx 直接改主机显示模式）/
+`uu:scale:<pct>`（DisplayConfig 改主机 DPI 缩放）/ `uu:scale?`（回显 `uu:scale-state:<pct>` 聊天消息）/
+`uu:unlock:<base64 密码>`。
 载荷解码用 `crate::common::decode64`（这个 crate 没有可直接用的 base64 依赖）。
 
 ### 3.9 敏感数据
@@ -193,6 +200,21 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
 - 手机端密码存 Android Keystore（AES-GCM，alias `uu_auto_unlock_v1`），
   本地 option 只存 `{on, enc}`；旧版本存的明文首次加载时自动迁移。
 - 文档/清单/提交信息里不写密码、Peer ID、公网 IP。
+
+### 3.10 Windows 触摸注入（单指原生触摸）
+
+- 单指拖动若用 `SetCursorPos` + `mouse_event(LEFTDOWN/MOVE)` 模拟，被控端表现为**按住左键拖动**
+  （选中文本/拖窗口），不是触摸滚动。远控单指滑动必须发真正的触摸接触。
+- 正确做法：`InitializeTouchInjection(2, TOUCH_FEEDBACK_NONE)` + `InjectTouchInput`，
+  填 `POINTER_TOUCH_INFO`（`PT_TOUCH`、`TOUCH_MASK_CONTACTAREA|TOUCH_MASK_PRESSURE`、pressure 32000、
+  contact 矩形 ±2px），系统会合成 `WM_POINTER`/`WM_GESTURE` → 应用原生滚动/惯性滚动。
+- 时序：DOWN（`POINTER_FLAG_DOWN|INRANGE|INCONTACT`）→ 若干 UPDATE（`UPDATE|INRANGE|INCONTACT`，
+  坐标是累计绝对坐标）→ UP（`POINTER_FLAG_UP`）。坐标要 clamp 在虚拟屏内，否则注入失败。
+- 双指捏合前必须先把单指接触抬起（否则多点冲突、手势不识别）；捏合两指间距围绕锚点展开，
+  模拟 `WM_GESTURE` 的放大语义，比 Ctrl+滚轮更接近系统触控板。
+- 客户端侧（`remote_input.dart`）只对 Windows 主机的桌面端启用原生触摸 pan，
+  发 `TouchEvent.pan_start/pan_update/pan_end`（`PointerEventToRust(kPointerEventKindTouch, ...)`）；
+  主机 `input_service.rs::handle_pointer_` 收到后调 `inject_touch_contact(0/1/2, x, y)`。
 
 ---
 
@@ -242,6 +264,9 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
 
 - 构建后先看 `BUILD_EXIT=` / Gradle 的 `BUILD SUCCESSFUL`，再读产物大小和哈希；
   管道尾巴（`| tail`）会把失败掩盖掉。
+- Git Bash 调 `build.bat` 用 `cmd //c build.bat`（MSYS 会把 `//c` 转成 `/c`）。
+  **不要**加 `MSYS_NO_PATHCONV=1`：cmd 会收到字面 `//c`，只打版本 banner 就退出 0，什么都没编。
+  判定是否真跑过，看 `dll.log` 的 **mtime**（不是内容），旧日志的 `Finished in ...` 会骗人。
 - 报「已修好」之前，必须有：产物哈希 + 部署证据（新进程/新日志）+ 一条可证伪的复测项。
 
 ### 工件一致性

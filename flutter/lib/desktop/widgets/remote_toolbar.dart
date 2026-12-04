@@ -20,6 +20,7 @@ import 'package:window_size/window_size.dart' as window_size;
 import '../../common.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
+import '../../models/uu_state.dart';
 import '../../common/shared_state.dart';
 import './popup_menu.dart';
 import './kb_layout_type_chooser.dart';
@@ -1770,6 +1771,10 @@ class _DisplayMenuState extends State<_DisplayMenu> {
             ffi: widget.ffi,
             screenAdjustor: _screenAdjustor,
           ),
+        if (ffi.connType == ConnType.defaultConn &&
+            ffi.ffiModel.pi.platformAdditions
+                .containsKey(kPlatformAdditionsUuHostControl))
+          _UuDisplayMenu(id: id, ffi: widget.ffi),
         if (showVirtualDisplayMenu(ffi) && ffi.connType == ConnType.defaultConn)
           _SubmenuButton(
             ffi: widget.ffi,
@@ -2541,6 +2546,173 @@ class _ResolutionsMenuState extends State<_ResolutionsMenu> {
     }
     return bestFitResolution.width == rect?.width.toInt() &&
         bestFitResolution.height == rect?.height.toInt();
+  }
+}
+
+// Mirrors UU Remote's "virtual screen" menu: follow the controller's current
+// display, keep the peer's own size, pick another mode, and Windows scaling.
+// The effect is applied through the peer's own display settings.
+class _UuDisplayMenu extends StatefulWidget {
+  final String id;
+  final FFI ffi;
+  const _UuDisplayMenu({Key? key, required this.id, required this.ffi})
+      : super(key: key);
+
+  @override
+  State<_UuDisplayMenu> createState() => _UuDisplayMenuState();
+}
+
+class _UuDisplayMenuState extends State<_UuDisplayMenu> {
+  static const List<int> _scalePresets = [100, 125, 150, 175, 200];
+
+  // 'auto' follows the controller, 'host' keeps the peer's current size,
+  // anything else is an explicit WxH.
+  String _mode = 'auto';
+  int _scale = 0;
+
+  FFI get ffi => widget.ffi;
+  PeerInfo get pi => ffi.ffiModel.pi;
+  String get _modeKey => uuHostIntentKey('display', widget.id);
+  String get _scaleKey => uuHostIntentKey('scale', widget.id);
+
+  @override
+  void initState() {
+    super.initState();
+    final mode = bind.mainGetLocalOption(key: _modeKey);
+    if (mode.isNotEmpty) _mode = mode;
+    _scale = int.tryParse(bind.mainGetLocalOption(key: _scaleKey)) ?? 0;
+  }
+
+  (int, int) _controllerSize() {
+    final raw = bind.mainGetMainDisplay();
+    if (raw.isNotEmpty) {
+      try {
+        final d = json.decode(raw);
+        final w = d['w'];
+        final h = d['h'];
+        if (w is num && h is num && w > 0 && h > 0) {
+          return (w.toInt(), h.toInt());
+        }
+      } catch (_) {}
+    }
+    return (1920, 1080);
+  }
+
+  (int, int)? _hostSize() {
+    final r = ffi.ffiModel.rect;
+    if (r == null) return null;
+    final s = pi.scaleOfDisplay(pi.currentDisplay);
+    final k = s > 0 ? s : 1.0;
+    return ((r.width / k).round(), (r.height / k).round());
+  }
+
+  List<String> _hostModes() {
+    final seen = <String>{};
+    final modes = <String>[];
+    for (final r in pi.resolutions) {
+      if (r.width <= 0 || r.height <= 0) continue;
+      final key = '${r.width}x${r.height}';
+      if (seen.add(key)) modes.add(key);
+    }
+    modes.sort((a, b) {
+      final aw = int.tryParse(a.split('x').first) ?? 0;
+      final bw = int.tryParse(b.split('x').first) ?? 0;
+      return bw.compareTo(aw);
+    });
+    return modes;
+  }
+
+  int _nearestPreset(int pct) {
+    var best = _scalePresets.first;
+    for (final p in _scalePresets) {
+      if ((p - pct).abs() < (best - pct).abs()) best = p;
+    }
+    return best;
+  }
+
+  (int, int) _resolveMode(String value) {
+    if (value == 'auto') return _controllerSize();
+    if (value == 'host') return _hostSize() ?? _controllerSize();
+    final parts = value.split('x');
+    if (parts.length == 2) {
+      final w = int.tryParse(parts[0]);
+      final h = int.tryParse(parts[1]);
+      if (w != null && h != null && w > 0 && h > 0) return (w, h);
+    }
+    return _controllerSize();
+  }
+
+  void _sendMode(String value) {
+    setState(() => _mode = value);
+    bind.mainSetLocalOption(key: _modeKey, value: value);
+    if (value == 'host') {
+      // Let the host restore the mode it had before the controller changed it.
+      bind.sessionTogglePrivacyMode(
+          sessionId: ffi.sessionId, implKey: 'uu:mode:host', on: true);
+      return;
+    }
+    final (w, h) = _resolveMode(value);
+    bind.sessionTogglePrivacyMode(
+        sessionId: ffi.sessionId, implKey: 'uu:mode:${w}x$h', on: true);
+  }
+
+  void _sendScale(int pct) {
+    setState(() => _scale = pct);
+    bind.mainSetLocalOption(key: _scaleKey, value: '$pct');
+    bind.sessionTogglePrivacyMode(
+        sessionId: ffi.sessionId, implKey: 'uu:scale:$pct', on: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (cw, ch) = _controllerSize();
+    final host = _hostSize();
+    final hostText = host == null ? '' : '（${host.$1} × ${host.$2}）';
+    final scale = _scale == 0
+        ? _nearestPreset((MediaQuery.of(context).devicePixelRatio * 100).round())
+        : _scale;
+    final modes = _hostModes();
+    return _SubmenuButton(
+      ffi: ffi,
+      child: const Text('虚拟屏'),
+      menuChildren: <Widget>[
+        RdoMenuButton<String>(
+          value: 'auto',
+          groupValue: _mode,
+          ffi: ffi,
+          child: Text('跟随当前显示屏（$cw × $ch）'),
+          onChanged: (_) => _sendMode('auto'),
+        ),
+        RdoMenuButton<String>(
+          value: 'host',
+          groupValue: _mode,
+          ffi: ffi,
+          child: Text('跟随被控端$hostText'),
+          onChanged: (_) => _sendMode('host'),
+        ),
+        _SubmenuButton(
+          ffi: ffi,
+          child: const Text('其他分辨率'),
+          menuChildren: modes
+              .map((m) => RdoMenuButton<String>(
+                    value: m,
+                    groupValue: _mode,
+                    ffi: ffi,
+                    child: Text(m.replaceFirst('x', ' × ')),
+                    onChanged: (_) => _sendMode(m),
+                  ))
+              .toList(),
+        ),
+        const Divider(),
+        ..._scalePresets.map((p) => RdoMenuButton<int>(
+              value: p,
+              groupValue: scale,
+              ffi: ffi,
+              child: Text('缩放 $p%${p == 100 ? '（推荐）' : ''}'),
+              onChanged: (_) => _sendScale(p),
+            )),
+      ],
+    );
   }
 }
 

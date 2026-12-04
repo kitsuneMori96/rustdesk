@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import '../../common/widgets/toolbar.dart';
 import '../../models/model.dart';
 import '../../models/input_model.dart';
 import '../../models/platform_model.dart';
+import '../../models/uu_state.dart';
 import '../../models/shortcut_model.dart';
 import '../../common/shared_state.dart';
 import '../../utils/image.dart';
@@ -163,6 +165,52 @@ class _RemotePageState extends State<RemotePage>
     }
   }
 
+  /// Defaults the peer's display to the controller's own screen and scale,
+  /// like UU Remote's "follow current display". Explicit user choices in the
+  /// virtual screen menu are respected.
+  void _seedUuDisplayOnce(String peerId) {
+    if (!mounted || !isDesktop || peerId.isEmpty) return;
+    if (!_ffi.ffiModel.pi.platformAdditions
+        .containsKey(kPlatformAdditionsUuHostControl)) {
+      return;
+    }
+    final modeKey = uuHostIntentKey('display', peerId);
+    final storedMode = bind.mainGetLocalOption(key: modeKey);
+    if (storedMode.isEmpty) {
+      bind.mainSetLocalOption(key: modeKey, value: 'auto');
+    }
+    if (storedMode.isEmpty || storedMode == 'auto') {
+      var w = 1920;
+      var h = 1080;
+      final raw = bind.mainGetMainDisplay();
+      if (raw.isNotEmpty) {
+        try {
+          final d = json.decode(raw);
+          final dw = d['w'];
+          final dh = d['h'];
+          if (dw is num && dh is num && dw > 0 && dh > 0) {
+            w = dw.toInt();
+            h = dh.toInt();
+          }
+        } catch (_) {}
+      }
+      bind.sessionTogglePrivacyMode(
+          sessionId: sessionId, implKey: 'uu:mode:${w}x$h', on: true);
+    }
+    final scaleKey = uuHostIntentKey('scale', peerId);
+    if (int.tryParse(bind.mainGetLocalOption(key: scaleKey)) == null) {
+      const presets = [100, 125, 150, 175, 200];
+      final dpr = MediaQuery.maybeOf(context)?.devicePixelRatio ?? 1.0;
+      final target = (dpr * 100).round();
+      var best = presets.first;
+      for (final p in presets) {
+        if ((p - target).abs() < (best - target).abs()) best = p;
+      }
+      bind.sessionTogglePrivacyMode(
+          sessionId: sessionId, implKey: 'uu:scale:$best', on: true);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -177,6 +225,7 @@ class _RemotePageState extends State<RemotePage>
     Get.put<FFI>(_ffi, tag: widget.id);
     _ffi.imageModel.addCallbackOnFirstImage((String peerId) {
       unawaited(_seedAdaptiveViewStyleOnce(peerId));
+      _seedUuDisplayOnce(peerId);
       _ffi.canvasModel.activateLocalCursor();
       showKBLayoutTypeChooserIfNeeded(
           _ffi.ffiModel.pi.platform, _ffi.dialogManager);

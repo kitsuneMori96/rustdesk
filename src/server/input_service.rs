@@ -5,7 +5,8 @@ use crate::input::*;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::whiteboard;
 use base::message_proto::{
-    pointer_device_event::Union::TouchEvent, touch_event::Union::ScaleUpdate,
+    pointer_device_event::Union::TouchEvent,
+    touch_event::Union::{PanEnd, PanStart, PanUpdate, ScaleUpdate},
 };
 #[cfg(target_os = "macos")]
 use dispatch::Queue;
@@ -1245,6 +1246,21 @@ pub fn handle_pointer_(evt: &PointerDeviceEvent, conn: i32) {
                 #[cfg(target_os = "windows")]
                 handle_scale(_scale_evt.scale);
             }
+            // Single-finger drag from a touch client. Feeding it as a real
+            // touch contact keeps native scroll/pan behaviour on the peer
+            // instead of a mouse button being held down.
+            Some(PanStart(_pan)) => {
+                #[cfg(target_os = "windows")]
+                crate::platform::windows::inject_touch_contact(0, _pan.x, _pan.y);
+            }
+            Some(PanUpdate(_pan)) => {
+                #[cfg(target_os = "windows")]
+                crate::platform::windows::inject_touch_contact(1, _pan.x, _pan.y);
+            }
+            Some(PanEnd(_pan)) => {
+                #[cfg(target_os = "windows")]
+                crate::platform::windows::inject_touch_contact(2, _pan.x, _pan.y);
+            }
             _ => {}
         },
         _ => {}
@@ -1517,6 +1533,11 @@ pub fn handle_mouse_show_cursor_(evt: &MouseEvent, conn: i32, username: String, 
 
 #[cfg(target_os = "windows")]
 fn handle_scale(scale: i32) {
+    // Real touch input makes the peer treat the pinch as a native gesture
+    // (WM_POINTER/WM_GESTURE) instead of a Ctrl+wheel app zoom.
+    if crate::platform::windows::inject_touch_pinch(scale) {
+        return;
+    }
     let mut en = ENIGO.lock().unwrap();
     if scale == 0 {
         en.key_up(Key::Control);

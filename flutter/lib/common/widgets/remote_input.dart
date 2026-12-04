@@ -158,6 +158,12 @@ class _RawTouchGestureDetectorRegionState
   bool get _useTwoFingerScroll =>
       !widget.isCamera &&
       !ffi.ffiModel.isPeerAndroid;
+  // Desktop touch on a Windows peer: send a real touch contact so a
+  // single-finger drag pans content natively instead of holding the left
+  // mouse button down.
+  bool get _nativeTouchPan =>
+      (isDesktop || isWebDesktop) && ffiModel.isPeerWindows;
+  bool _nativePanActive = false;
   int get _nowUs => DateTime.now().microsecondsSinceEpoch;
 
   @override
@@ -431,6 +437,13 @@ class _RawTouchGestureDetectorRegionState
         ffi.cursorModel.trySetRemoteWindowCoords();
       }
 
+      if (_nativeTouchPan) {
+        _nativePanActive = true;
+        inputModel.handlePointerEvent(
+            kPointerEventKindTouch, kMouseEventTypePanStart, d.localPosition);
+        return;
+      }
+
       // Workaround for the issue that the first pan event is sent a long time after the start event.
       // If the time interval between the start event and the first pan event is less than 500ms,
       // we consider to use the long press position as the start position.
@@ -469,6 +482,14 @@ class _RawTouchGestureDetectorRegionState
     if (handleTouch && !_touchModePanStarted) {
       return;
     }
+    if (_nativePanActive) {
+      // PanUpdate carries a remote-space delta, so undo the canvas scale.
+      final scale = ffi.canvasModel.scale;
+      final k = scale > 0 ? scale : 1.0;
+      inputModel.handlePointerEvent(kPointerEventKindTouch,
+          kMouseEventTypePanUpdate, Offset(d.delta.dx / k, d.delta.dy / k));
+      return;
+    }
     // In relative mouse mode, send delta directly without position tracking.
     if (inputModel.relativeMouseMode.value) {
       await inputModel.sendMobileRelativeMouseMove(d.delta.dx, d.delta.dy);
@@ -486,6 +507,12 @@ class _RawTouchGestureDetectorRegionState
       ffi.cursorModel.clearRemoteWindowCoords();
     }
     if (handleTouch) {
+      if (_nativePanActive) {
+        _nativePanActive = false;
+        inputModel.handlePointerEvent(kPointerEventKindTouch,
+            kMouseEventTypePanEnd, d.localPosition);
+        return;
+      }
       // In relative mouse mode, skip mouse up - matches the skipped mouse down in onOneFingerPanStart
       if (!inputModel.relativeMouseMode.value) {
         await inputModel.sendMouse('up', MouseButtons.left);
@@ -499,6 +526,14 @@ class _RawTouchGestureDetectorRegionState
   // double-click problem on iPad with magic mouse.
   onOneFingerPanCancel() {
     _touchModePanStarted = false;
+    if (_nativePanActive) {
+      _nativePanActive = false;
+      bind.sessionSendPointer(
+          sessionId: sessionId,
+          msg: json.encode(PointerEventToRust(
+                  kPointerEventKindTouch, kMouseEventTypePanEnd, {'x': 0, 'y': 0})
+              .toJson()));
+    }
   }
 
   void _onIntentPointerDown(PointerDownEvent event) {
