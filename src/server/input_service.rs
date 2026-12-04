@@ -1534,18 +1534,9 @@ pub fn handle_mouse_show_cursor_(evt: &MouseEvent, conn: i32, username: String, 
 #[cfg(target_os = "windows")]
 fn handle_scale(scale: i32) {
     // Real touch input makes the peer treat the pinch as a native gesture
-    // (WM_POINTER/WM_GESTURE) instead of a Ctrl+wheel app zoom.
-    if crate::platform::windows::inject_touch_pinch(scale) {
-        return;
-    }
-    let mut en = ENIGO.lock().unwrap();
-    if scale == 0 {
-        en.key_up(Key::Control);
-    } else {
-        if en.key_down(Key::Control).is_ok() {
-            en.mouse_scroll_y(scale);
-        }
-    }
+    // (WM_POINTER/WM_GESTURE). Only this path: adding the old Ctrl+wheel zoom
+    // made one pinch zoom the peer twice.
+    crate::platform::windows::inject_touch_pinch(scale);
 }
 
 pub fn is_enter(evt: &KeyEvent) -> bool {

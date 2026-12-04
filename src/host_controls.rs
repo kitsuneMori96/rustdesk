@@ -366,6 +366,8 @@ pub fn on_all_connections_closed() {
             hbb_common::log::info!("Host mute restored to {target} after session end");
         }
     }
+    #[cfg(windows)]
+    crate::platform::windows::restore_display_scale();
 }
 
 /// Handles `uu:<cmd>` payloads. Returns true when the key was consumed.

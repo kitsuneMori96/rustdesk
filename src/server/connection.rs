@@ -4857,28 +4857,6 @@ impl Connection {
                     let mut msg_out = Message::new();
                     msg_out.set_misc(misc);
                     self.send(msg_out).await;
-                } else if let Some(size) = cmd.strip_prefix("mode:") {
-                    // Direct control of the peer's real display mode, like
-                    // opening Windows display settings on the host.
-                    if size == "host" {
-                        // Back to the peer's own mode recorded before the
-                        // controller overrode it.
-                        crate::server::display_service::restore_resolutions();
-                    } else if let Some((w, h)) = size.split_once('x') {
-                        if let (Ok(w), Ok(h)) = (w.parse::<u32>(), h.parse::<u32>()) {
-                            if (800..=7680).contains(&w) && (600..=4320).contains(&h) {
-                                self.change_resolution(
-                                    None,
-                                    &Resolution {
-                                        width: w as _,
-                                        height: h as _,
-                                        ..Default::default()
-                                    },
-                                );
-                                crate::host_controls::remember_display_mode(w, h);
-                            }
-                        }
-                    }
                 } else if let Some(pct) = cmd.strip_prefix("scale:") {
                     // Per-monitor Windows scale, same value the Settings app
                     // writes (25% steps around the monitor's recommendation).
@@ -4886,16 +4864,6 @@ impl Connection {
                         let ok = crate::platform::windows::set_display_scale_percent(pct);
                         hbb_common::log::info!("Set host display scale to {pct}%: {ok}");
                     }
-                } else if cmd == "scale?" {
-                    let pct = crate::platform::windows::display_scale_percent();
-                    let mut misc = Misc::new();
-                    misc.set_chat_message(ChatMessage {
-                        text: format!("uu:scale-state:{pct}"),
-                        ..Default::default()
-                    });
-                    let mut msg_out = Message::new();
-                    msg_out.set_misc(misc);
-                    self.send(msg_out).await;
                 } else {
                     crate::host_controls::handle_command(cmd, t.on, self.inner.tx.clone());
                 }

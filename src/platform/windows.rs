@@ -582,6 +582,7 @@ extern "C" {
     fn injectTouchContact(action: i32, x: i32, y: i32) -> bool;
     fn getDisplayScalePercent() -> i32;
     fn setDisplayScalePercent(percent: i32) -> bool;
+    fn restoreDisplayScale();
     fn injectEnterKey();
     fn injectTapKey(vk: i32);
     fn injectBackspaceKey(count: i32);
@@ -1113,6 +1114,11 @@ pub fn display_scale_percent() -> i32 {
 /// Settings app does. Percent must be a 25%% step the monitor supports.
 pub fn set_display_scale_percent(percent: i32) -> bool {
     unsafe { setDisplayScalePercent(percent) }
+}
+
+/// Puts back the scale the user had before the first controller change.
+pub fn restore_display_scale() {
+    unsafe { restoreDisplayScale() }
 }
 
 pub fn inject_unicode_text(units: &[u16]) -> usize {

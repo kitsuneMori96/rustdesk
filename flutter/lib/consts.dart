@@ -34,6 +34,8 @@ const String kPlatformAdditionsUuHostControl = "uu_host_control";
 const String kPrivacyModeImplMag = 'privacy_mode_impl_mag';
 const String kPrivacyModeImplExcludeFromCapture =
     'privacy_mode_impl_exclude_from_capture';
+const String kPrivacyModeImplVirtualDisplay =
+    'privacy_mode_impl_virtual_display';
 
 const String kPeerPlatformWindows = "Windows";
 const String kPeerPlatformLinux = "Linux";

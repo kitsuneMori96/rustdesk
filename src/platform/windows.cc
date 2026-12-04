@@ -14,6 +14,7 @@
 #include <userenv.h>
 #include <versionhelpers.h>
 #include <vector>
+#include <mutex>
 #include <sddl.h>
 #include <memory>
 
@@ -601,6 +602,7 @@ extern "C"
             const int half = sep / 2;
             int left = g_touchPinchX - half;
             int right = g_touchPinchX + half;
+            int y = g_touchPinchY;
             const int screenW = GetSystemMetrics(SM_CXVIRTUALSCREEN);
             if (screenW > 0)
             {
@@ -611,9 +613,19 @@ extern "C"
                 if (right > maxX)
                     right = maxX;
             }
+            const int screenH = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            if (screenH > 0)
+            {
+                const int minY = GetSystemMetrics(SM_YVIRTUALSCREEN) + 2;
+                const int maxY = minY + screenH - 4;
+                if (y < minY)
+                    y = minY;
+                if (y > maxY)
+                    y = maxY;
+            }
             POINTER_TOUCH_INFO info[2];
-            fillTouchInfo(&info[0], 0, left, g_touchPinchY, flags);
-            fillTouchInfo(&info[1], 1, right, g_touchPinchY, flags);
+            fillTouchInfo(&info[0], 0, left, y, flags);
+            fillTouchInfo(&info[1], 1, right, y, flags);
             return InjectTouchInput(2, info) != FALSE;
     }
 
@@ -737,6 +749,23 @@ extern "C"
         return recommended + 25 * req.curScaleRel;
     }
 
+    // The user's scale before a controller changed it, so an abrupt session
+    // end can put it back. -1 while nothing has been overridden.
+    static std::mutex g_scale_mutex;
+    static int g_original_scale_percent = -1;
+
+    static bool applyScaleRel(const uuDpiScaleGet &req, int rel)
+    {
+        uuDpiScaleSet set;
+        ZeroMemory(&set, sizeof(set));
+        set.header.type = kUuSetDpiScale;
+        set.header.size = sizeof(set);
+        set.header.adapterId = req.header.adapterId;
+        set.header.id = req.header.id;
+        set.scaleRel = rel;
+        return DisplayConfigSetDeviceInfo(&set.header) == ERROR_SUCCESS;
+    }
+
     bool setDisplayScalePercent(int percent)
     {
         uuDpiScaleGet req;
@@ -749,14 +778,35 @@ extern "C"
         const int rel = diff / 25;
         if (rel < req.minScaleRel || rel > req.maxScaleRel)
             return false;
-        uuDpiScaleSet set;
-        ZeroMemory(&set, sizeof(set));
-        set.header.type = kUuSetDpiScale;
-        set.header.size = sizeof(set);
-        set.header.adapterId = req.header.adapterId;
-        set.header.id = req.header.id;
-        set.scaleRel = rel;
-        return DisplayConfigSetDeviceInfo(&set.header) == ERROR_SUCCESS;
+        {
+            std::lock_guard<std::mutex> lock(g_scale_mutex);
+            if (g_original_scale_percent < 0)
+                g_original_scale_percent = recommended + 25 * req.curScaleRel;
+        }
+        return applyScaleRel(req, rel);
+    }
+
+    void restoreDisplayScale()
+    {
+        int percent;
+        {
+            std::lock_guard<std::mutex> lock(g_scale_mutex);
+            percent = g_original_scale_percent;
+            g_original_scale_percent = -1;
+        }
+        if (percent <= 0)
+            return;
+        uuDpiScaleGet req;
+        if (!queryDpiScale(&req))
+            return;
+        const int recommended = 100 - 25 * req.minScaleRel;
+        const int diff = percent - recommended;
+        if (diff % 25 != 0)
+            return;
+        const int rel = diff / 25;
+        if (rel < req.minScaleRel || rel > req.maxScaleRel)
+            return;
+        applyScaleRel(req, rel);
     }
 
     // Tap a modifier with no text effect; the lock screen drops the first

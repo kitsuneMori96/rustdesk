@@ -175,6 +175,9 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
   主屏 source 用 `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)` 枚举，按 `DISPLAYCONFIG_SOURCE_DEVICE_NAME`
   等于 `\\.\DISPLAY1` 匹配（见 `windows.cc` 的 `findPrimarySourceHeader` / `getDisplayScalePercent`）。
 - 必须在**登录会话的 `--server` 进程**里调。会话 0 的服务进程查询返回 0 条路径（探针实测）。
+- 改后的值要能回滚：`setDisplayScalePercent` 首次调用时记住用户原缩放，
+  最后一个会话结束（`on_all_connections_closed`，含意外断开）调 `restore_display_scale()` 还原。
+  不记原值就会出现「远控退出后主机缩放还停在 150%」。
 - 用户可能手动改过缩放：系统仍是推荐值 → 套用存储值；用户改过 → 保留并写回状态。别覆盖用户选择。
 
 ### 3.7 音频
@@ -189,10 +192,16 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
 复用 `TogglePrivacyMode.impl_key`，内容以 `uu:` 前缀，在 `connection.rs::toggle_privacy_mode` 里拦截，
 要求 `is_authed_remote_conn()`，拦截后**不要**真的切隐私模式。已有：
 `uu:mute` / `uu:restore-audio` / `uu:display:WxH`（手机端虚拟屏 desired mode）/
-`uu:mode:host`（恢复被控端原分辨率）/ `uu:mode:WxH`（ChangeDisplaySettingsEx 直接改主机显示模式）/
-`uu:scale:<pct>`（DisplayConfig 改主机 DPI 缩放）/ `uu:scale?`（回显 `uu:scale-state:<pct>` 聊天消息）/
+`uu:scale:<pct>`（DisplayConfig 改主机 DPI 缩放，显示菜单「缩放」行用）/
 `uu:unlock:<base64 密码>`。
 载荷解码用 `crate::common::decode64`（这个 crate 没有可直接用的 base64 依赖）。
+
+分辨率不在这个通道里：桌面端直接用现成的「分辨率」子菜单（`sessionChangeResolution`），
+点「适应本地分辨率」即跟随主控端；非标准分辨率（如 1800×1200）物理屏不支持时会失败，
+真要做到只能建虚拟显示器，不属于当前范围。
+
+Windows 主机的隐私模式在桌面端只暴露「不启用 / 关闭屏幕」两项（`kPrivacyModeImplVirtualDisplay`）：
+关闭屏幕走虚拟显示器 impl，隐藏前提是主机服务在跑（impl 列表里有该项才显示）。
 
 ### 3.9 敏感数据
 
@@ -212,6 +221,9 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
   坐标是累计绝对坐标）→ UP（`POINTER_FLAG_UP`）。坐标要 clamp 在虚拟屏内，否则注入失败。
 - 双指捏合前必须先把单指接触抬起（否则多点冲突、手势不识别）；捏合两指间距围绕锚点展开，
   模拟 `WM_GESTURE` 的放大语义，比 Ctrl+滚轮更接近系统触控板。
+- **不要保留 Ctrl+滚轮作为回退**：注入成功与回退交替时，一次捏合会把被控端缩放两遍
+  （原生手势 + App 的 Ctrl+wheel），表现为抖动/放大过头。现在 Windows 主机只走 `inject_touch_pinch`，
+  失败就什么都不做。注入坐标 X/Y 都要 clamp 在虚拟屏内，触点矩形越界会让 InjectTouchInput 失败。
 - 客户端侧（`remote_input.dart`）只对 Windows 主机的桌面端启用原生触摸 pan，
   发 `TouchEvent.pan_start/pan_update/pan_end`（`PointerEventToRust(kPointerEventKindTouch, ...)`）；
   主机 `input_service.rs::handle_pointer_` 收到后调 `inject_touch_contact(0/1/2, x, y)`。
