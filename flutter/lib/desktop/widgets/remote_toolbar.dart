@@ -672,6 +672,15 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
 
   _debouncerHideProc(int v) {
     if (!pin && collapse.isFalse && _isCursorOverImage && _dragging.isFalse) {
+      // Collapsing disposes the menu anchors, so an open menu would vanish.
+      // Touch never produces hover events, so the timer cannot notice that
+      // the menu is being used; keep the toolbar expanded instead.
+      if (_hasOpenMenu(widget.ffi.sessionId)) {
+        Future.delayed(const Duration(seconds: 1), () {
+          if (mounted) triggerAutoHide();
+        });
+        return;
+      }
       collapse.value = true;
     }
   }
@@ -679,6 +688,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
   @override
   dispose() {
     ++_dockingOptionSyncSerial;
+    _openMenuCounts.remove(widget.ffi.sessionId.toString());
     widget.onEnterOrLeaveImageCleaner(identityHashCode(this));
     super.dispose();
   }
@@ -3289,6 +3299,12 @@ class _IconSubmenuButtonState extends State<_IconSubmenuButton> {
             menuStyle:
                 widget.menuStyle ?? _ToolbarTheme.defaultMenuStyle(context),
             style: _ToolbarTheme.defaultMenuButtonStyle,
+            onOpen: widget.ffi == null
+                ? null
+                : () => _menuOpenStateChanged(widget.ffi!.sessionId, true),
+            onClose: widget.ffi == null
+                ? null
+                : () => _menuOpenStateChanged(widget.ffi!.sessionId, false),
             onHover: (value) => setState(() {
                   hover = value;
                 }),
@@ -3331,6 +3347,8 @@ class _SubmenuButton extends StatelessWidget {
     return SubmenuButton(
       key: key,
       child: child,
+      onOpen: () => _menuOpenStateChanged(ffi.sessionId, true),
+      onClose: () => _menuOpenStateChanged(ffi.sessionId, false),
       menuChildren:
           menuChildren.map((e) => _buildPointerTrackWidget(e, ffi)).toList(),
       menuStyle: _ToolbarTheme.defaultMenuStyle(context),
@@ -3818,6 +3836,24 @@ class InputModeMenu {
 }
 
 _menuDismissCallback(FFI ffi) => ffi.inputModel.refreshMousePos();
+
+// Menus are overlay entries anchored to toolbar buttons; collapsing the
+// toolbar disposes the anchors and closes them. Track open menus per session
+// so the auto-collapse timer can wait until the user is done.
+final _openMenuCounts = <String, int>{};
+
+void _menuOpenStateChanged(SessionID sessionId, bool open) {
+  final key = sessionId.toString();
+  final count = (_openMenuCounts[key] ?? 0) + (open ? 1 : -1);
+  if (count > 0) {
+    _openMenuCounts[key] = count;
+  } else {
+    _openMenuCounts.remove(key);
+  }
+}
+
+bool _hasOpenMenu(SessionID sessionId) =>
+    _openMenuCounts.containsKey(sessionId.toString());
 
 Widget _buildPointerTrackWidget(Widget child, FFI? ffi) {
   return Listener(

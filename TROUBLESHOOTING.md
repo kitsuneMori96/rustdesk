@@ -260,6 +260,10 @@ Windows 主机的隐私模式在桌面端只暴露「不启用 / 关闭屏幕」
 - 菜单项 `onChanged` 里**先发命令再 `setState`**：`RdoMenuButton` 默认 `closeOnActivate=true`，
   点击后子菜单会关闭；若第一句 `setState` 落在已销毁的 State 上抛异常，后面的 `bind.session*` 就不执行——
   表现为「点了菜单毫无反应」，客户端和主机日志都干净（桌面端「缩放」行踩过这个坑）。
+- 桌面工具栏菜单会被 5s 自动收起带走：`_debouncerHide` 到点把工具栏收成小把手，`MenuBar` 锚点被销毁，
+  浮层菜单跟着消失。触屏不产生 hover 事件，计时器不知道用户在菜单里点选（鼠标用户把鼠标移开菜单也会踩到）。
+  修复：`SubmenuButton` 的 `onOpen/onClose` 维护每会话打开菜单计数，计数 >0 时 `_debouncerHideProc`
+  不收起并 1s 后重试；会话销毁时清掉计数。
 
 
 ---
