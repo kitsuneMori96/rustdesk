@@ -164,6 +164,13 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
 - `plug_in_monitor` **非幂等**、有数量上限，超了返回「already plugged」并弹客户端消息框。
   重试链路必须记住已预插（我们的 `_privacyPreplugged`）。
 - 插入后约 6 秒才 ACTIVE，服务端只等 5 秒会误判失败。客户端节奏：预插 → 4s 发 on → 12s 重试 → 20s 回滚。
+- 残留 devnode 会卡死后续插屏：拔屏/重插交错后设备管理器可能出现 `ROOT\DISPLAY\000N`（`CM_PROB_FAILED_ADD`），
+  此后每次 `turn_on_privacy` 都报 `No virtual displays`（驱动新建实例失败，5s 轮询等不到 ACTIVE）。
+  定位：`Get-PnpDevice -InstanceId 'ROOT\DISPLAY\*'` 找 `Status=Error` 的 USB Mobile Monitor 项；
+  处理：`pnputil /remove-device 'ROOT\DISPLAY\000N'`，再验证 plug in 能出显示器（临时 PowerShell 探针可直接
+  调接口 GUID `{b5ffd75f-da40-4353-8ff8-b6daf6f1d8ca}` + IOCTL `2307084`，in=0x10 插、0x00 拔）。
+- 临时插屏探针测完必须拔掉（0x00），否则虚拟显示器会留在桌面上变第二屏。
+
 
 ### 3.6 DPI 缩放
 
@@ -240,6 +247,10 @@ Windows 主机的隐私模式在桌面端只暴露「不启用 / 关闭屏幕」
   点画布外第一次点击只收键盘、不透传鼠标。
 - 打开键盘面板时画布**不缩小**（旧的上移缩小方案被否），靠 `ensureCursorVisible()` 做最小平移保证光标可见。
 - 效果类问题一定要实测再改：捏合被采样门控饿死、Overlay 缓存子树不重建这类，静态看代码看不出来。
+- 菜单项 `onChanged` 里**先发命令再 `setState`**：`RdoMenuButton` 默认 `closeOnActivate=true`，
+  点击后子菜单会关闭；若第一句 `setState` 落在已销毁的 State 上抛异常，后面的 `bind.session*` 就不执行——
+  表现为「点了菜单毫无反应」，客户端和主机日志都干净（桌面端「缩放」行踩过这个坑）。
+
 
 ---
 

@@ -2636,10 +2636,12 @@ class _UuScaleMenuState extends State<_UuScaleMenu> {
   }
 
   void _send(int pct) {
-    setState(() => _scale = pct);
+    // RadioMenuButton closes the submenu before onChanged runs, so setState
+    // here can throw on a disposed state and swallow the command. Send first.
     bind.mainSetLocalOption(key: _key, value: '$pct');
     bind.sessionTogglePrivacyMode(
         sessionId: widget.ffi.sessionId, implKey: 'uu:scale:$pct', on: true);
+    if (mounted) setState(() => _scale = pct);
   }
 
   @override
