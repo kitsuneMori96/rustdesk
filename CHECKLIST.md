@@ -4,13 +4,13 @@
 状态：⬜ 待测 ｜ 🔄 进行中 ｜ ✅ 通过 ｜ ❌ 失败 ｜ ⏸ 阻塞 ｜ 🗑 废弃
 当前有效坑与排查方法见 `TROUBLESHOOTING.md`；历史案例见 `TROUBLESHOOTING-ARCHIVE.md`；旧清单快照与完整变更记录见 `CHECKLIST-ARCHIVE.md`。
 
-最近更新：2026-12-04 20:40（菜单打开期间工具栏不再自动收起，修复触屏操作菜单被 5s 定时收起打断；含 71a520b9 驱动注册表修复，双端已部署）
+最近更新：2026-12-04 21:05（vram 纹理直出定为标准版本：MSI 主机与 go 客户端均部署 DLL `bb40e0e5`，主机编码切 VRAM/hevc_qsv 纹理直通，旧 DLL 保留 `.bak`）
 
 ## 工件（当前唯一有效版本）
 
 - 分支 `local/1.5.3-android`，已推 fork（HEAD 看 `git log`）。
-- 主机 DLL `71a520b9…`（40,321,536 B，`--features flutter,hwcodec`），已部署到 MSI（`D:\soft\apps\RustDesk`，EXE `39c5b596`，383,488 B，已重启服务与 GUI）。
-- 桌面客户端（go）：DLL `bb40e0e5`（40,792,064 B，`--features flutter,hwcodec,vram` 实验版，`allow-d3d-render='Y'`）/ EXE `39c5b596` / app.so `3baa9675`（13,829,024 B）已部署，GUI 已重启。MSI 主机仍为 `71a520b9`。
+- 标准 DLL `bb40e0e5…`（40,792,064 B，`--features flutter,hwcodec,vram`），MSI 主机与 go 客户端均已部署。MSI 主机服务日志确认 `new encoder: VRAM(VRamEncoderConfig { … vendor: MFX … })`、`[FFMPEG_VRAM_ENC] encoder name: hevc_qsv`、`gdi: false`（DXGI 纹理直通）；EXE `39c5b596`，383,488 B。旧 DLL 备份 `D:\soft\apps\RustDesk\librustdesk.dll.71a520b9.bak`。
+- 桌面客户端（go）：DLL `bb40e0e5` + `allow-d3d-render='Y'`（vram 解码）/ EXE `39c5b596` / app.so `3baa9675`（13,829,024 B）已部署，GUI 已重启。
 - 手机 APK 29,305,843 B，`655df2cb…`（输入法两轮修复；⚠ 测试签名已重建，旧版需先卸载）。
 
 ## 本轮待真机（APK 1505 / DLL F42E1A9D 均已装）
@@ -124,6 +124,7 @@
 - 2026-12-04 19:18 虚拟屏 3:2 修复（DLL `71a520b9` 40,321,536 B / EXE `054aa747` / app.so `bce80a87`）：19:06 复测发现主机收到 1800×1200 后 `ChangeDisplaySettingsExW` 返回 -2（DISP_CHANGE_BADMODE）——Amyuni 驱动的档位来自注册表 `...\WUDF\Services\usbmmIdd\Parameters\Monitors`（最多 10 档，无任何 3:2）。现主机在设目标模式/插屏前把该尺寸写入驱动注册表 9 号槽，已实测服务启动自动写入且拔插后驱动枚举出 `1800x1200@60`。MSI 与 go 均已部署并重启。
 - 2026-12-04 20:45 vram 纹理直出实验（DLL `bb40e0e5` 40,792,064 B，`--features flutter,hwcodec,vram`）仅部署 go 客户端并置 `allow-d3d-render='Y'`：RustDesk CPU 0.66 核 → 0.09 核（最大线程 37.3%→2.1%），系统 CPU 38%→10%；MSI 维持 `71a520b9`，待画面确认后再决定是否采纳到双端。详见 T61。
 - 2026-12-04 20:40 菜单自动收起修复（DLL 不变 `71a520b9` / EXE `39c5b596` / app.so `3baa9675` 13,829,024 B）：工具栏 5 秒自动收起会销毁 `MenuBar` 锚点，把还开着的菜单一起关掉；触屏没有 hover 事件，计时器感知不到用户在菜单里点选。现在 `SubmenuButton` 的 `onOpen/onClose` 维护每会话打开菜单计数，>0 时不收起（1s 后重试），会话销毁清计数。MSI 与 go 均已部署并重启。
+- 2026-12-04 21:00 vram 定为标准版本（DLL `bb40e0e5` 双端）：MSI 主机换版重启服务后，服务日志出现 `new encoder: VRAM(VRamEncoderConfig { name hevc_qsv, vendor: MFX, luid 74891 })` + `gdi: false`，DXGI 把 D3D11 纹理直接交给 QSV 编码，替代 HWRAM 的 GPU→RAM→GPU 往返；go 客户端自动重连，客户端日志仍 `try create vram decoder`。同套 12×2s 采样：编码进程 6.8% → 5.0% 单核、整机 CPU 均值约 7.0% → 4.6%、GPU copy 引擎 0.5% → 0。旧 DLL 保留为 `librustdesk.dll.71a520b9.bak`。详见 T61。
 - 2026-12-04 真机确认：显示菜单「缩放」点击有反应；「关闭屏幕」正常（此前 Amyuni 残留 devnode + 拓扑卡在仅内置屏所致，已修复并记入 TROUBLESHOOTING §3.5）。
 
 ## 2026-12-03 新增复测项
@@ -143,5 +144,5 @@
 - T60 菜单不被自动收起打断：触屏打开「分辨率 / 缩放 / 隐私模式」等子菜单后，只要菜单还开着，工具栏就不会在 5 秒后自动收起（原来的定时收起会销毁菜单锚点导致菜单消失）；关闭菜单后恢复 5 秒自动收起 → 🔄（20:40 包已部署双端，待触屏复测）
 - T58 显示设置恢复：全部会话结束（含意外断开）后，主机缩放回到用户原值（`restore_display_scale`），分辨率回到连接前模式（`display_service::restore_resolutions`）→ ⏸（待实测）
 - 能耗基线（2026-12-04 20:24，go 连 MSI，H265/27–30fps/音频开，平衡电源方案，电池 52%）：系统 CPU 42%、RustDesk 约 81%（=0.8 逻辑核，峰值瞬触 119%）、内存 359 MB、采样放电 7.9–9.7 W（均值 8.7 W）、GPU VideoDecode 约 8%；剩余 11.98 Wh，按此功耗约 1.4 小时续航。空闲基线未采，软解对照未做。
-- T61 vram 纹理直出（仅 go 客户端实验）：DLL `bb40e0e5` 开启 `allow-d3d-render='Y'` 后日志出现 `luid: Some(70696)` + `try create vram decoder`；同主机 H265 会话下 RustDesk CPU 均值 0.66 核 → 0.09 核，最大单线程 37.3% → 2.1%，系统 CPU 38% → 10%，GPU 3D 引擎 33% → 19%（VideoDecode 8.0% → 6.5%，两次帧量相当）。电池复测（20:48–20:49，会话中，VideoDecode 约 10.6%）：放电 6.5–8.4 W（均值 6.9 W），对比 ram 版 7.9–9.7 W（均值 8.7 W），功耗降约 21%，按剩余 13.9 Wh 估算续航约 2.0 h（ram 版同等电量约 1.6 h）。待：目视确认画面/颜色；严格同画面 A/B 未做 → 🔄
+- T61 vram 纹理直出（2026-12-04 定为标准版本，双端 DLL `bb40e0e5`）：客户端侧 `allow-d3d-render='Y'` 时日志 `luid: Some(70696)` + `try create vram decoder`，RustDesk CPU 均值 0.66 核 → 0.09 核（最大线程 37.3%→2.1%），系统 CPU 38%→10%，GPU 3D 33%→19%；电池 6.9 W vs 8.7 W（约 -21%，续航约 2.0 h vs 1.6 h）。主机侧日志切为 `VRAM(hevc_qsv)` + `gdi: false` 后，编码进程 6.8%→5.0% 单核、整机均值 7.0%→4.6%、GPU copy 0.5%→0。主机“看起来高”的成因：旧 HWRAM 路径每帧 1080p 做 RAM↔GPU 往返与色彩转换，且 dxgi 桌面复制本身吃 3D 引擎（峰值 56–64%）；`VideoEncode` 计数恒 0 是 2020 年老 Intel 驱动不暴露 QSV 计数，不代表没硬编。待：用户目视确认画面/颜色；严格同画面 A/B 未做 → 🔄
 - 能耗归因（20:30 线程级，69 线程）：GPU 并不闲——3D 引擎 26–46%（RustDesk 自身实例峰值 38.7%），VideoDecode 仅 5–11%；CPU 最大两个未命名线程 37.3% / 10.5%（推断为 Flutter raster 与视频处理线程），解码线程只有 1.7–2.9%，cpal_wasapi_out 2.4%、audiodg 6.2%、webrtc-io ×2 各约 2.3%。日志 `luid: None` + `ram decoder` 证实走 HwRamDecoder：GPU 解码后每帧下载回内存，libyuv I420→ABGR（1080p 约 8 MB/帧）再拷进 Flutter 纹理，CPU 大头在转换/拷贝/合成而非解码。DLL 未开 `vram` 特性（纹理直出可跳过下载+转换+拷贝），可作后续编译验证方向。
