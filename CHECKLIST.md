@@ -4,12 +4,12 @@
 状态：⬜ 待测 ｜ 🔄 进行中 ｜ ✅ 通过 ｜ ❌ 失败 ｜ ⏸ 阻塞 ｜ 🗑 废弃
 当前有效坑与排查方法见 `TROUBLESHOOTING.md`；历史案例见 `TROUBLESHOOTING-ARCHIVE.md`；旧清单快照与完整变更记录见 `CHECKLIST-ARCHIVE.md`。
 
-最近更新：2026-12-03 20:10（输入法成对符号修复 + hwcodec 硬编解主机 DLL；发布 v1.5.3-uu.3）
+最近更新：2026-12-04 12:30（Windows 客户端 adaptive 首连迁移 + Ctrl+Alt+F 全屏 + 桌面双指手势；MSI 已部署新包）
 
 ## 工件（当前唯一有效版本）
 
-- 分支 `local/1.5.3-android`，已推 fork。
-- 主机 DLL `25e27daf…`（40,314,368 B，`--features flutter,hwcodec`），已部署运行；实测 QSV H.265 硬编（`hevc_qsv`）。
+- 分支 `local/1.5.3-android`，已推 fork（`7fd9a374e`）。
+- 主机 DLL `8f626904…`（40,314,368 B，`--features flutter,hwcodec`），已部署到 MSI（`D:\soft\apps\RustDesk`，RustDesk.exe md5 `d29ae52d`，已重启服务与 GUI）；实测 QSV H.265 硬编（`hevc_qsv`）。
 - 手机 APK 29,305,843 B，`655df2cb…`（输入法两轮修复；⚠ 测试签名已重建，旧版需先卸载）。
 
 ## 本轮待真机（APK 1505 / DLL F42E1A9D 均已装）
@@ -122,3 +122,9 @@
 - T50 手机输入法成对符号：打 `（abc）` 后继续输入落在 `）` 后；方向键移动远端光标后输入落在光标处；拼音候选/连续退格/emoji 正常 → ✅（用户「正常了」，MEIZU 18 + 系统输入法）
 - T51 主机硬件编码：手机会话服务日志出现 `usable ... h264=true, h265=true`、`encoder: H265`、`new encoder: HWRAM(... name: "hevc_qsv" ...)` → ✅；NVENC 不出现（Optimus，显示接核显）属正常
 - T52 硬件解码（待测）：go/msi 作为客户端连接时解码走 D3D11VA（日志 `avcodec` 初始化与 CPU 占用），H.264 硬解在老机器上应明显降 CPU → ⬜
+
+## 2026-12-04 新增复测项（Windows 客户端）
+
+- T53 显示大小自适应：Windows 客户端首次连接某主机时窗口内完整显示远端画面（1920 宽远端在 1800 宽屏不再左右被裁）；本地标记 `uu-adaptive-view:<peerId>` 只在首连生效，之后在工具栏手动选的视图样式不被覆盖 → 🔄（MSI 已部署，待连接实测）
+- T54 Ctrl+Alt+F 全屏：会话中按一次进入真全屏（隐藏标题/tab 栏），再按退出；无需先去设置里启用快捷键（首次启动自动 seed，`RustDesk_local.toml` 已见 `enabled:true` + fullscreen `primary+alt+f`，`uu-kbd-seed-v2='1'`）→ 🔄（种子已核实，待会话实测）
+- T55 桌面触摸双指：触摸屏 Windows 客户端上双指平移=远端滚轮、双指捏合=远端缩放；锁定瞬间画面不跳变；MSI 无触摸屏，需 go 在线真机验证 → ⏸（go SSH 100.78.178.26:22 超时，待其恢复后部署新包）
