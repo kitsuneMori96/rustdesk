@@ -114,6 +114,10 @@ class _RawTouchGestureDetectorRegionState
   bool _twoFingerCanvasChanged = false;
   // 0 = undecided, 1 = scroll, 2 = canvas pan/zoom.
   int _twoFingerMode = 0;
+  // Desktop touch: the pinch baseline is not valid until the intent locks
+  // (updates before that may only be votes), so the first slop after locking
+  // becomes the baseline instead of being sent as a jump.
+  bool _twoFingerScalePrimed = false;
   final Map<int, Offset> _intentTouchStart = {};
   final Map<int, Offset> _intentTouchLast = {};
   List<int> _intentPointers = const [];
@@ -152,8 +156,6 @@ class _RawTouchGestureDetectorRegionState
   SessionID get sessionId => ffi.sessionId;
   bool get canvasLocked => isMobile && ffi.canvasModel.locked;
   bool get _useTwoFingerScroll =>
-      !isDesktop &&
-      !isWebDesktop &&
       !widget.isCamera &&
       !ffi.ffiModel.isPeerAndroid;
   int get _nowUs => DateTime.now().microsecondsSinceEpoch;
@@ -504,6 +506,7 @@ class _RawTouchGestureDetectorRegionState
         !kTouchBasedDeviceKinds.contains(event.kind)) {
       return;
     }
+    lastDeviceKind = event.kind;
     _intentTouchStart[event.pointer] = event.localPosition;
     _intentTouchLast[event.pointer] = event.localPosition;
     if (_intentTouchStart.length > 2) {
@@ -551,6 +554,7 @@ class _RawTouchGestureDetectorRegionState
     _intentSamplePrev2 = _intentTouchLast[_intentPointers[1]];
     _intentPendingScrollDy = 0;
     _twoFingerMode = 0;
+    _twoFingerScalePrimed = false;
     _mouseScrollIntegral = 0;
     _scrollVelocity = 0;
     _lastScrollUs = 0;
@@ -648,6 +652,7 @@ class _RawTouchGestureDetectorRegionState
     if (_twoFingerMode != 0) return;
     _twoFingerMode = mode;
     if (mode == 2) _intentPendingScrollDy = 0;
+    _twoFingerScalePrimed = false;
     _intentTimer?.cancel();
     _intentTimer = null;
   }
@@ -664,6 +669,7 @@ class _RawTouchGestureDetectorRegionState
     _intentSamplePrev2 = null;
     _intentPendingScrollDy = 0;
     _twoFingerMode = 0;
+    _twoFingerScalePrimed = false;
     _mouseScrollIntegral = 0;
     _scrollVelocity = 0;
     _lastScrollUs = 0;
@@ -715,6 +721,7 @@ class _RawTouchGestureDetectorRegionState
   onTwoFingerScaleStart(ScaleStartDetails d) {
     _lastTapDownDetails = null;
     _twoFingerCanvasChanged = false;
+    _twoFingerScalePrimed = false;
     _mouseScrollIntegral = 0;
     _scrollVelocity = 0;
     _lastScrollUs = 0;
@@ -767,6 +774,11 @@ class _RawTouchGestureDetectorRegionState
     if (canvasLocked) return;
 
     if ((isDesktop || isWebDesktop)) {
+      if (!_twoFingerScalePrimed) {
+        _twoFingerScalePrimed = true;
+        _scale = d.scale;
+        return;
+      }
       final scale = ((d.scale - _scale) * 1000).toInt();
       _scale = d.scale;
 
@@ -797,6 +809,15 @@ class _RawTouchGestureDetectorRegionState
     }
     if ((isDesktop || isWebDesktop)) {
       if (widget.isCamera) return;
+      if (_useTwoFingerScroll && _twoFingerMode != 2) {
+        // Scroll gesture (or one that ended before locking): it never sent a
+        // touch-scale start, so there is no scale to end on the remote.
+        if (_twoFingerMode == 1 && _intentPendingScrollDy != 0) {
+          _addScrollDelta(_intentPendingScrollDy);
+          _intentPendingScrollDy = 0;
+        }
+        return;
+      }
       await bind.sessionSendPointer(
           sessionId: sessionId,
           msg: json.encode(
