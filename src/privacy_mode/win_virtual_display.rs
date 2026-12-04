@@ -42,11 +42,41 @@ pub fn set_desired_mode(width: u32, height: u32) {
     if width >= 800 && height >= 600 && width <= 7680 && height <= 4320 {
         *DESIRED_MODE.lock().unwrap() = (width, height);
         log::info!("Virtual display mode set to {width}x{height}");
+        if virtual_display_manager::is_amyuni_idd() {
+            ensure_driver_mode(width, height);
+        }
     }
 }
 
 fn desired_mode() -> (u32, u32) {
     *DESIRED_MODE.lock().unwrap()
+}
+
+// The Amyuni driver only exposes the modes stored in this registry key (read
+// when a monitor instance is created) and rejects anything else with
+// DISP_CHANGE_BADMODE. Slot 9 is kept as our own and rewritten per request so
+// the stock modes stay intact.
+const AMYUNI_MODES_KEY: &str =
+    r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\usbmmIdd\Parameters\Monitors";
+
+fn ensure_driver_mode(width: u32, height: u32) {
+    use winreg::{enums::*, RegKey};
+    let target = format!("{width},{height}");
+    let result = (|| -> ResultType<()> {
+        let key = RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey_with_flags(AMYUNI_MODES_KEY, KEY_READ | KEY_WRITE)?;
+        for name in ["", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] {
+            if matches!(key.get_value::<String, _>(name), Ok(v) if v == target) {
+                return Ok(());
+            }
+        }
+        key.set_value("9", &target)?;
+        log::info!("Added {target} to Amyuni virtual display modes");
+        Ok(())
+    })();
+    if let Err(e) = result {
+        log::warn!("Failed to add {target} to Amyuni virtual display modes: {e}");
+    }
 }
 
 struct Display {
@@ -451,6 +481,10 @@ impl PrivacyModeImpl {
     // 2. The user is usually not in a hurry to turn on the privacy mode.
     pub fn ensure_virtual_display(&mut self, is_async_mode: bool) -> ResultType<()> {
         if self.virtual_displays.is_empty() {
+            if virtual_display_manager::is_amyuni_idd() {
+                let (width, height) = desired_mode();
+                ensure_driver_mode(width, height);
+            }
             let displays =
                 virtual_display_manager::plug_in_peer_request(vec![Self::default_display_modes()])?;
             if is_async_mode {

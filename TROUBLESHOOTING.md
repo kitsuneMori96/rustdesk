@@ -170,6 +170,11 @@ master 的 Kotlin 调了 1.5.3 里没有的 JNI（`setInputServiceOpen` 等）�
   处理：`pnputil /remove-device 'ROOT\DISPLAY\000N'`，再验证 plug in 能出显示器（临时 PowerShell 探针可直接
   调接口 GUID `{b5ffd75f-da40-4353-8ff8-b6daf6f1d8ca}` + IOCTL `2307084`，in=0x10 插、0x00 拔）。
 - 临时插屏探针测完必须拔掉（0x00），否则虚拟显示器会留在桌面上变第二屏。
+- 驱动只认注册表里列出的分辨率：`HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\usbmmIdd\Parameters\Monitors`
+  的 `(Default)` 与 `0`–`9`（最多 10 个，字符串 `宽,高`），实例创建时读取。设其它尺寸
+  `ChangeDisplaySettingsExW` 返回 `-2`（DISP_CHANGE_BADMODE，日志里附带的 1400 是残留 GetLastError，没意义），
+  虚拟屏停在 1024×768。默认列表里没有 3:2（go 的 1800×1200 就不行）。修复：插屏前把目标尺寸写进
+  0–9 的空位/复用槽（自编主机固定用 9 号槽，每次改写），拔插一次后 `EnumDisplaySettingsW` 即能看到新档。
 - 插屏后驱动有 monitor 但适配器 `StateFlags=0`（不 ACTIVE）时，`EnumDisplayDevicesW` 拿不到它，
   RustDesk 判「No virtual displays」。这是 Windows 显示拓扑停在「仅内置屏幕」的持久状态所致
   （`ChangeDisplaySettingsEx` 对虚拟屏返回 -1，`SetDisplayConfig TOPOLOGY_EXTEND` 返回 87）。
