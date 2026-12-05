@@ -1310,39 +1310,6 @@ class _MonitorMenu extends StatelessWidget {
   }
 }
 
-Widget _menuEntryWithShortcutHint(
-    BuildContext context, String? actionId, Widget child) {
-  final hint = actionId == null ? null : ShortcutDisplay.formatFor(actionId);
-  if (hint == null) return child;
-  return Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Flexible(child: child),
-      Flexible(
-        child: Padding(
-          padding: const EdgeInsets.only(left: 16),
-          child: Text(
-            hint,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: Theme.of(context).hintColor),
-          ),
-        ),
-      ),
-    ],
-  );
-}
-
-Future<void> _closeRemoteSession(String id, FFI ffi) async {
-  if (await showConnEndAuditDialogCloseCanceled(ffi: ffi)) {
-    return;
-  }
-  closeConnection(id: id);
-}
-
 class _ControlMenu extends StatelessWidget {
   final String id;
   final FFI ffi;
@@ -1396,16 +1363,7 @@ class _ControlMenu extends StatelessWidget {
                     ffi: ffi,
                     trailingIcon: e.trailingIcon);
               }
-            }).toList()
-          ..add(Divider())
-          ..add(MenuButton(
-            child: Text(
-              '退出远控',
-              style: TextStyle(color: _ToolbarTheme.redColor),
-            ),
-            ffi: ffi,
-            onPressed: () => _closeRemoteSession(id, ffi),
-          )));
+            }).toList());
   }
 }
 
@@ -1985,7 +1943,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                       setState(() {});
                     }
                   },
-                  child: _menuEntryWithShortcutHint(context, e.actionId, child),
+                  child: child,
                   ffi: ffi,
                   // When entering custom, keep submenu open to show the slider controls
                   closeOnActivate: !keepOpenForThisItem);
@@ -2111,7 +2069,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                     value: e.value,
                     groupValue: e.groupValue,
                     onChanged: e.onChanged,
-                    child: _menuEntryWithShortcutHint(context, e.actionId, e.child),
+                    child: e.child,
                     ffi: ffi))
                 .toList(),
           );
@@ -2133,8 +2091,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                       value: e.value,
                       groupValue: e.groupValue,
                       onChanged: e.onChanged,
-                      child:
-                          _menuEntryWithShortcutHint(context, e.actionId, e.child),
+                      child: e.child,
                       ffi: ffi))
                   .toList());
         });
@@ -2152,7 +2109,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                 .map((e) => CkbMenuButton(
                     value: e.value,
                     onChanged: e.onChanged,
-                    child: _menuEntryWithShortcutHint(context, e.actionId, e.child),
+                    child: e.child,
                     ffi: ffi))
                 .toList(),
           ]);
@@ -2170,8 +2127,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                   .map((e) => CkbMenuButton(
                       value: e.value,
                       onChanged: e.onChanged,
-                      child:
-                          _menuEntryWithShortcutHint(context, e.actionId, e.child),
+                      child: e.child,
                       ffi: ffi))
                   .toList());
         });
@@ -2751,7 +2707,7 @@ class _KeyboardMenu extends StatelessWidget {
           .map((e) => CkbMenuButton(
               value: e.value,
               onChanged: e.onChanged,
-              child: _menuEntryWithShortcutHint(context, e.actionId, e.child),
+              child: e.child,
               ffi: ffi) as Widget)
           .toList();
       if (toggles.isNotEmpty) {
@@ -2767,7 +2723,7 @@ class _KeyboardMenu extends StatelessWidget {
         color: _ToolbarTheme.blueColor,
         hoverColor: _ToolbarTheme.hoverBlueColor,
         menuChildrenGetter: (_) => [
-              keyboardMode(context),
+              keyboardMode(),
               localKeyboardType(),
               inputSource(),
               Divider(),
@@ -2799,7 +2755,7 @@ class _KeyboardMenu extends StatelessWidget {
     return speedWidgets;
   }
 
-  keyboardMode(BuildContext context) {
+  keyboardMode() {
     return futureBuilder(future: () async {
       return await bind.sessionGetKeyboardMode(sessionId: ffi.sessionId) ??
           kKeyLegacyMode;
@@ -2850,14 +2806,8 @@ class _KeyboardMenu extends StatelessWidget {
         if (mode.key == kKeyTranslateMode) {
           text = '$text beta';
         }
-        final modeActionId = mode.key == kKeyLegacyMode
-            ? kShortcutActionKeyboardModeLegacy
-            : mode.key == kKeyMapMode
-                ? kShortcutActionKeyboardModeMap
-                : kShortcutActionKeyboardModeTranslate;
         list.add(RdoMenuButton<String>(
-          child: _menuEntryWithShortcutHint(
-              context, modeActionId, Text(text)),
+          child: Text(text),
           value: mode.key,
           groupValue: groupValue,
           onChanged: enabled ? onChanged : null,
@@ -3203,7 +3153,12 @@ class _CloseMenu extends StatelessWidget {
     return _IconMenuButton(
       assetName: 'assets/close.svg',
       tooltip: 'Close',
-      onPressed: () => _closeRemoteSession(id, ffi),
+      onPressed: () async {
+        if (await showConnEndAuditDialogCloseCanceled(ffi: ffi)) {
+          return;
+        }
+        closeConnection(id: id);
+      },
       color: _ToolbarTheme.redColor,
       hoverColor: _ToolbarTheme.hoverRedColor,
     );
